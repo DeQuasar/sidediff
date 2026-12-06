@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, VcsDiffResult } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../types'
-import { loadActions, loadBranch } from './branch'
+import { loadActions, loadBranch, syncBranch } from './branch'
 import { cache, dropCache, newFileText, patchOf, prefetch, useCache } from './cache'
-import { isTouched, sessionCopy, shownCopy } from './copies'
+import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
-import { diffOf } from './git'
+import { diffOf, git } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
 import { INITIAL, PANE, PINNED_LINES, SNIPPET_LINES, clip, same, settings, visible, windowTop } from './store'
@@ -22,6 +22,9 @@ let isBusy = false
 let isStale = false
 let touchedPath: string | undefined
 let asked = 0
+let lastHome: string | undefined
+let isWatching = false
+let seen = ''
 
 export function touch(path: string): void {
   touchedPath = path
@@ -194,6 +197,11 @@ async function adopt(
   }))
 }
 
+async function searchAgain($: EngineInterface): Promise<void> {
+  const { query } = await read($, view)
+  if (query.length >= 2) void search($, query)
+}
+
 type Loading = {
   copy: ChangesCopy
   now: ChangesView
@@ -214,7 +222,7 @@ async function loadOne(
     vcs: copy.vcs,
     base: 'head',
     paths: [rel],
-  })
+  }).catch((error: unknown): VcsDiffResult => ({ unknown: String(error) }))
   const hit = one.files?.find(f => f.path === rel)
   if (!(await isShownStill())) return true
   if (one.files && (hit || now.selected !== rel)) {
@@ -264,7 +272,7 @@ async function loadOne(
       files: list.length,
       lines: isShown && patch !== '' ? patch.split('\n').length : 0,
     })
-    if (now.query.length >= 2) void search($, now.query)
+    await searchAgain($)
 
     return true
   }
@@ -283,7 +291,7 @@ async function loadAll(
     vcs: copy.vcs,
     base,
     isStatOnly: true,
-  })
+  }).catch((error: unknown): VcsDiffResult => ({ unknown: String(error) }))
   if (settings.base === 'auto' && diff.files?.length === 0) {
     const branch = await diffOf($, {
       path: copy.root,
@@ -346,20 +354,29 @@ async function loadAll(
     lines: patch === '' ? 0 : patch.split('\n').length,
   })
   prefetch($, copy, base, list, chosen?.path ?? null)
-  if (now.query.length >= 2) void search($, now.query)
+  await searchAgain($)
 }
 
 async function load($: EngineInterface, why: string): Promise<void> {
   const t0 = Date.now()
   let now = await read($, view)
+  if (now.copy !== null && !(await isAlive($, now.copy.root))) {
+    untouch(now.copy.root)
+    forget()
+    await update($, view, v => ({ ...v, copy: null, isCopyPinned: false }))
+    now = await read($, view)
+  }
   const home = now.isCopyPinned && now.copy ? null : await sessionCopy($)
+  const hasMoved =
+    home !== null && lastHome !== undefined && home.root !== lastHome
+  if (home !== null) lastHome = home.root
   let copy = now.copy
   if (
     !copy ||
     (home !== null &&
       !now.isCopyPinned &&
       copy.root !== home.root &&
-      !isTouched(copy.root))
+      (hasMoved || !isTouched(copy.root)))
   )
     copy = home ?? copy
   const t1 = Date.now()
@@ -400,6 +417,30 @@ async function load($: EngineInterface, why: string): Promise<void> {
   await loadAll($, at, rel)
 }
 
+async function poll($: EngineInterface): Promise<void> {
+  if (isBusy || !(await isOpen($))) return
+  const v = await read($, view)
+  if (v.isDemo) return
+  const head =
+    v.copy === null
+      ? null
+      : await git($, v.copy.root, ['rev-parse', '--abbrev-ref', 'HEAD', 'HEAD']).catch(() => null)
+  const mark = `${await $.session.cwd()}\n${v.copy?.root ?? ''}\n${head ?? ''}`
+  const isChanged = seen !== '' && mark !== seen
+  seen = mark
+  if (isChanged) await refresh($, false, 'watch')
+}
+
+function watch($: EngineInterface): void {
+  if (isWatching || settings.watchSeconds <= 0) return
+  isWatching = true
+  try {
+    $.clock.every(settings.watchSeconds * 1000, () => void poll($).catch(() => undefined))
+  } catch {
+    isWatching = false
+  }
+}
+
 export async function refresh(
   $: EngineInterface,
   isForced = false,
@@ -423,6 +464,8 @@ export async function refresh(
       await load($, why)
     } while (isStale)
     void loadActions($)
+    void syncBranch($)
+    watch($)
   } catch (error) {
     await update($, view, v => ({ ...v, note: String(error) }))
   } finally {

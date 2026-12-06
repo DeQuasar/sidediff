@@ -32,6 +32,7 @@ function setting(value: unknown, fallback: number, min: number, max: number): nu
 export const register: Register = (on, options) => {
   settings.listRows = setting(options?.list_rows, 8, 3, 30)
   settings.previewLines = setting(options?.preview_lines, 400, 50, 3000)
+  settings.watchSeconds = setting(options?.watch_seconds, 5, 0, 60)
   settings.isOpenAtStart = options?.open_at_start !== false
   settings.isFollowingEdits = options?.follow_edits !== false
   settings.listEnds =
@@ -289,7 +290,7 @@ export const register: Register = (on, options) => {
     } else void refresh($, false, tool)
     if (
       typeof input.command === 'string' &&
-      /\bgit (push|switch|checkout|commit|worktree)\b|\bgh pr\b/.test(input.command)
+      /\bgit\b[^|;&]*\b(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(input.command)
     )
       void loadBranch($)
 

@@ -34,6 +34,8 @@ const file = (path: string, isStatOnly: boolean | undefined) => ({
 function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const diffs: Diffed[] = []
   const detected: string[] = []
+  const gone = new Set<string>()
+  const branches: Record<string, string> = {}
   const listed: Record<string, string[]> = {
     [HOME]: ['a.ts', 'b.ts', 'c.ts'],
     [OTHER]: ['x.ts'],
@@ -54,6 +56,9 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     const said = (stdout: string, exitCode = 0) => ({
       value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
     })
+    const branch = branches[e.init?.cwd ?? '']
+    if (e.argv[0] === 'git' && e.argv.includes('--show-current') && branch !== undefined)
+      return said(`${branch}\n`)
     if (!isRefusingOther || e.init?.cwd !== OTHER || e.argv[0] !== 'git') return said('', 1)
     if (e.argv.includes('config')) return hasFilters ? said('filter.x.clean sh\n') : said('', 1)
     if (e.argv.includes('--numstat')) return said('1\t0\tx.ts\0')
@@ -63,12 +68,16 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
 
     return said('', 1)
   })
-  on('fs.stat', (_, e) => ({
-    value: { kind: 'file', size: e.path.endsWith('z.bin') ? 5_000_000 : 3, mtimeMs: 0, isLink: false },
-  }))
+  on('fs.stat', (_, e) => {
+    if ([...gone].some(root => e.path.startsWith(root))) return { deny: 'no such folder' }
+    const kind = /\.\w+$/.test(e.path) ? ('file' as const) : ('dir' as const)
+
+    return { value: { kind, size: e.path.endsWith('z.bin') ? 5_000_000 : 3, mtimeMs: 0, isLink: false } }
+  })
   on('fs.read', () => ({ value: 'a\nb\n' }))
   on('vcs.detect', (_, e) => {
     detected.push(e.path)
+    if ([...gone].some(root => e.path.startsWith(root))) return null
     const root = e.path.startsWith(OTHER) ? OTHER : HOME
 
     return {
@@ -81,12 +90,15 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
       remote: null,
     }
   })
-  on('vcs.list', () => [
-    { path: HOME, vcs: 'git', branch: 'main' },
-    { path: OTHER, vcs: 'git', branch: 'feat/x' },
-  ])
+  on('vcs.list', () =>
+    [
+      { path: HOME, vcs: 'git', branch: 'main' },
+      { path: OTHER, vcs: 'git', branch: 'feat/x' },
+    ].filter(copy => !gone.has(copy.path)),
+  )
   on('vcs.diff', (_, e) => {
     diffs.push({ path: e.path, base: e.base, paths: e.paths, isStatOnly: e.isStatOnly })
+    if (gone.has(e.path)) return { unknown: 'no such folder' }
     if (isRefusingOther && e.path === OTHER)
       return { unknown: "this repository's layout, settings or git was refused" }
     if (e.base !== 'head') return { base: 'main', files: [] }
@@ -97,7 +109,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
   })
 
-  return { diffs, detected, listed }
+  return { diffs, detected, listed, gone, branches }
 }
 
 const settle = async () => {
@@ -251,6 +263,30 @@ test('a refused worktree that sets git filters is not read with git', async ($, 
 
   expect(await ui.find({ text: /git filters/ })).toBeDefined()
   expect(await ui.find({ text: /from git/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a removed worktree hands the pane back to the session folder', async ($, on) => {
+  const seen = engine(on)
+  await inOther($)
+  seen.gone.add(OTHER)
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  const ui = await redrawn($)
+
+  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+  expect(await ui.find({ type: 'Button', key: 'copy' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a branch switched by a command the mod does not know shows at the next refresh', async ($, on) => {
+  const seen = engine(on)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  seen.branches[HOME] = 'feat/new'
+  await $.tool.call({ tool: 'Bash', command: 'make ship' })
+  const ui = await redrawn($)
+
+  expect(await ui.find({ text: /feat\/new/ })).toBeDefined()
   await ui.unmount()
 })
 

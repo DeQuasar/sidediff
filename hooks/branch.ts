@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { ChangesAction, ChangesView } from '../types'
-import { loadCopies, shownCopy } from './copies'
+import { forget, loadCopies, shownCopy } from './copies'
 import { GH_ENV, git } from './git'
 import { INITIAL, same } from './store'
 
@@ -54,6 +54,23 @@ export async function loadBranch($: EngineInterface): Promise<void> {
     }
     if ((await isCurrent()) && !same(pr, (await read($, view)).pr))
       await update($, view, v => ({ ...v, pr }))
+  } catch {
+    return
+  }
+}
+
+export async function syncBranch($: EngineInterface): Promise<void> {
+  try {
+    if ((await read($, view)).isDemo) return
+    const copy = await shownCopy($)
+    if (!copy) return
+    const branch =
+      (await git($, copy.root, ['branch', '--show-current']))?.trim() ?? ''
+    const now = await read($, view)
+    if ((now.copy?.root ?? copy.root) !== copy.root || branch === now.branch)
+      return
+    forget()
+    await loadBranch($)
   } catch {
     return
   }
