@@ -4,7 +4,8 @@ import { sessionCopy } from './copies'
 import { COUNTED_BYTES } from './store'
 
 type Ask = Pick<VcsDiffInput, 'path' | 'vcs' | 'base' | 'paths' | 'isStatOnly'>
-export type Found = VcsDiffFile & { isDeleted?: boolean }
+export type Status = 'A' | 'M' | 'D' | 'R' | 'T'
+export type Found = VcsDiffFile & { status?: Status }
 export type Diffed =
   | { base: string; files: readonly Found[]; unknown?: undefined }
   | { unknown: string | null; base?: undefined; files?: undefined }
@@ -25,14 +26,18 @@ const PLAIN = [
   '--src-prefix=a/',
   '--dst-prefix=b/',
 ]
-const ENV = { GIT_NO_LAZY_FETCH: '1' }
+const ENV = { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' }
 const FILTERS = 'This checkout sets git filters, so it is not diffed here.'
 const READS = 16
 const COUNTED_FILES = 2000
+const BRANCH_NAME = /^(?!-)[\w./-]+$/
 const refused = new Set<string>()
+const mains = new Map<string, string | null>()
+const diffed = new Set<string>()
 
 export function forgetRefusals(): void {
   refused.clear()
+  mains.clear()
 }
 
 export async function git(
@@ -48,17 +53,53 @@ export async function git(
 async function mainline(
   $: EngineInterface,
   cwd: string,
-): Promise<{ label: string; from: string } | null> {
+): Promise<{ label: string; from: string; name: string } | null> {
   const remote = (
     await git($, cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
   )?.trim()
   for (const name of [remote, 'main', 'master']) {
-    if (!name) continue
+    if (!name || !BRANCH_NAME.test(name)) continue
     const from = (await git($, cwd, ['merge-base', 'HEAD', name]))?.trim()
-    if (from) return { label: name.replace(/^origin\//, ''), from }
+    if (from) return { label: name.replace(/^origin\//, ''), from, name }
   }
 
   return null
+}
+
+async function mainName($: EngineInterface, cwd: string): Promise<string | null> {
+  if (!mains.has(cwd)) mains.set(cwd, (await mainline($, cwd))?.name ?? null)
+
+  return mains.get(cwd) ?? null
+}
+
+export async function statuses($: EngineInterface, ask: Ask): Promise<Map<string, Status> | null> {
+  if (ask.vcs !== 'git' || (await hasFilters($, ask.path))) return null
+  const main = ask.base === 'default' ? await mainName($, ask.path) : 'HEAD'
+  if (main === null) return null
+  const from = ask.base === 'default' ? ['--merge-base', main] : [main]
+  const only = ask.paths && ask.paths.length > 0 ? ask.paths : []
+  const text = await git($, ask.path, [
+    'diff-index',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-renames',
+    '--name-status',
+    '-z',
+    ...from,
+    '--',
+    ...only,
+  ])
+  if (text === null) return null
+  const out = new Map<string, Status>()
+  const parts = text.split('\0')
+  for (let at = 0; at + 1 < parts.length; at += 2) {
+    const letter = parts[at]?.[0]
+    const path = parts[at + 1]
+    if (path && (letter === 'A' || letter === 'M' || letter === 'D' || letter === 'T'))
+      out.set(path, letter)
+  }
+
+  return out
 }
 
 async function hasFilters($: EngineInterface, cwd: string): Promise<boolean> {
@@ -207,18 +248,36 @@ async function isGone($: EngineInterface, path: string): Promise<boolean> {
   )
 }
 
-async function counted($: EngineInterface, cwd: string, result: VcsDiffResult): Promise<Diffed> {
+async function counted(
+  $: EngineInterface,
+  cwd: string,
+  result: VcsDiffResult,
+  letters: Map<string, Status> | null,
+): Promise<Diffed> {
   if (!result.files) return result
-  const files: Found[] = [...result.files]
+  const files: Found[] = result.files.map(file => {
+    const status: Status | undefined = file.isUntracked
+      ? 'A'
+      : file.renamedFrom !== null
+        ? 'R'
+        : letters?.get(file.path)
+
+    return status === undefined ? file : { ...file, status }
+  })
   const checks = files
     .map((file, index) => ({ file, index }))
-    .filter(({ file }) => file.added === 0 && !(file.isUntracked && file.isBinary))
+    .filter(
+      ({ file }) =>
+        file.added === 0 &&
+        !(file.isUntracked && file.isBinary) &&
+        (file.isUntracked || file.status === undefined),
+    )
   for (let at = 0; at < checks.length; at += READS)
     await Promise.all(
       checks.slice(at, at + READS).map(async ({ file, index }) => {
         const full = `${cwd}/${file.path}`
         if (!file.isUntracked) {
-          if (await isGone($, full)) files[index] = { ...file, isDeleted: true }
+          if (await isGone($, full)) files[index] = { ...file, status: 'D' }
 
           return
         }
@@ -230,8 +289,18 @@ async function counted($: EngineInterface, cwd: string, result: VcsDiffResult): 
   return { ...result, files }
 }
 
-export async function diffOf($: EngineInterface, ask: Ask): Promise<Diffed> {
-  return counted($, ask.path, await diffOfAny($, ask))
+export async function diffOf($: EngineInterface, ask: Ask, isListed = false): Promise<Diffed> {
+  const early = isListed && diffed.has(ask.path) ? statuses($, ask).catch(() => null) : null
+  const result = await diffOfAny($, ask)
+  if (!result.files) {
+    diffed.delete(ask.path)
+
+    return counted($, ask.path, result, null)
+  }
+  diffed.add(ask.path)
+  const letters = isListed ? await (early ?? statuses($, ask).catch(() => null)) : null
+
+  return counted($, ask.path, result, letters)
 }
 
 async function diffOfAny($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {

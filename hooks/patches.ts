@@ -16,6 +16,7 @@ import {
 } from './cache'
 import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
+import type { Found } from './git'
 import { diffOf, git } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
@@ -33,7 +34,7 @@ import {
 } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-2',
+  shape: 'files-3',
 })
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
   shape: 'view-5',
@@ -51,20 +52,13 @@ export function touch(path: string): void {
   touchedPath = path
 }
 
-const entryOf = (f: {
-  path: string
-  added: number
-  removed: number
-  isUntracked: boolean
-  isBinary: boolean
-  isDeleted?: boolean
-}): ChangesFile => ({
+const entryOf = (f: Found): ChangesFile => ({
   path: f.path,
   added: f.added,
   removed: f.removed,
   isUntracked: f.isUntracked,
   isBinary: f.isBinary,
-  ...(f.isDeleted ? { isDeleted: true } : {}),
+  ...(f.status ? { status: f.status } : {}),
 })
 
 async function isOpen($: EngineInterface): Promise<boolean> {
@@ -226,12 +220,16 @@ async function loadOne(
   rel: string,
 ): Promise<boolean> {
   useCache(copy, 'head')
-  const one = await diffOf($, {
-    path: copy.root,
-    vcs: copy.vcs,
-    base: 'head',
-    paths: [rel],
-  })
+  const one = await diffOf(
+    $,
+    {
+      path: copy.root,
+      vcs: copy.vcs,
+      base: 'head',
+      paths: [rel],
+    },
+    true,
+  )
   const hit = one.files?.find(f => f.path === rel)
   if (!(await isShownStill())) return true
   if (one.files && (hit || now.selected !== rel)) {
@@ -297,19 +295,27 @@ async function loadAll(
   rel: string | undefined,
 ): Promise<void> {
   let base: ChangesBase = settings.base === 'default' ? 'default' : 'head'
-  let diff = await diffOf($, {
-    path: copy.root,
-    vcs: copy.vcs,
-    base,
-    isStatOnly: true,
-  })
-  if (settings.base === 'auto' && diff.files?.length === 0) {
-    const branch = await diffOf($, {
+  let diff = await diffOf(
+    $,
+    {
       path: copy.root,
       vcs: copy.vcs,
-      base: 'default',
+      base,
       isStatOnly: true,
-    })
+    },
+    true,
+  )
+  if (settings.base === 'auto' && diff.files?.length === 0) {
+    const branch = await diffOf(
+      $,
+      {
+        path: copy.root,
+        vcs: copy.vcs,
+        base: 'default',
+        isStatOnly: true,
+      },
+      true,
+    )
     if (branch.files && branch.files.length > 0) {
       diff = branch
       base = 'default'
