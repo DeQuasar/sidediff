@@ -17,7 +17,14 @@ const SAFE = [
   '-c',
   'core.quotePath=false',
 ]
-const PLAIN = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color']
+const PLAIN = [
+  '--no-ext-diff',
+  '--no-textconv',
+  '--no-renames',
+  '--no-color',
+  '--src-prefix=a/',
+  '--dst-prefix=b/',
+]
 const ENV = { GIT_NO_LAZY_FETCH: '1' }
 const FILTERS = 'This checkout sets git filters, so it is not diffed here.'
 const READS = 16
@@ -44,7 +51,7 @@ export async function git(
 ): Promise<string | null> {
   const ran = await $.process.run(['git', ...SAFE, ...args], { cwd, env: ENV })
 
-  return ran.exitCode === 0 ? ran.stdout : null
+  return ran.exitCode === 0 && !ran.isStdoutTruncated ? ran.stdout : null
 }
 
 async function mainline(
@@ -112,7 +119,7 @@ export function patches(text: string): Map<string, string> {
     const head = part.slice(0, at)
     const path =
       named(/^\+\+\+ (.*)$/m.exec(head)?.[1]) ?? named(/^--- (.*)$/m.exec(head)?.[1])
-    if (path !== undefined) out.set(path, part.slice(at).trimEnd())
+    if (path !== undefined) out.set(path, part.slice(at).replace(/\n+$/, ''))
   }
 
   return out
@@ -230,10 +237,7 @@ async function counted(
 }
 
 export async function diffOf($: EngineInterface, ask: Ask): Promise<Diffed> {
-  const found = await diffOfAny($, ask)
-  const isListing = ask.isStatOnly === true || (ask.paths?.length ?? 0) > 0
-
-  return isListing ? counted($, ask.path, found) : found
+  return counted($, ask.path, await diffOfAny($, ask))
 }
 
 async function diffOfAny($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {

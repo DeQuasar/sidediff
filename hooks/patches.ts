@@ -133,11 +133,11 @@ export async function showSnippet(
     return false
   }
   const lines = text.split('\n')
-  const line = Math.min(Math.max(1, at.line), lines.length)
+  const line = Math.min(Math.max(1, Math.trunc(at.line)), lines.length)
   const startLine = Math.max(1, line - 20)
   const last = Math.min(
     lines.length,
-    Math.max(at.endLine ?? line, line) + 60,
+    Math.max(Math.trunc(at.endLine ?? line), line) + 60,
     startLine + SNIPPET_LINES - 1,
   )
   const path =
@@ -237,7 +237,8 @@ async function loadOne(
       ? before.filter(f => f.path !== rel)
       : before.some(f => f.path === rel)
         ? before.map(f => (f.path === rel ? entry : f))
-        : [...before, entry]
+        : [...before, entry].sort((a, b) => a.path.localeCompare(b.path))
+    if (merged.length === 0 && settings.base === 'auto') return false
     const fresh = !hit
       ? undefined
       : hit.patch || (hit.isUntracked ? await newFileText($, copy.root, rel) : '')
@@ -249,7 +250,8 @@ async function loadOne(
       fresh !== undefined &&
       list.some(f => f.path === rel) &&
       (now.isFollowing || now.selected === rel)
-    const patch = isShown ? clip(fresh, settings.previewLines) : now.patch
+    const max = !now.isFollowing && now.selected === rel ? PINNED_LINES : settings.previewLines
+    const patch = isShown ? clip(fresh, max) : now.patch
     if (isShown && (patch !== now.patch || now.selected !== rel)) {
       const shown = visible(list, now)
       await update($, view, v => ({
@@ -324,9 +326,9 @@ async function loadAll(
   if (now.isFollowing && rel !== undefined && list.some(f => f.path === rel))
     selected = rel
   const chosen = list.find(f => f.path === selected) ?? list[0]
-  const patch = chosen
-    ? clip(await patchOf($, copy, base, chosen), settings.previewLines)
-    : ''
+  const max =
+    !now.isFollowing && chosen?.path === now.selected ? PINNED_LINES : settings.previewLines
+  const patch = chosen ? clip(await patchOf($, copy, base, chosen), max) : ''
   const t3 = Date.now()
   if (!(await isShownStill())) return
   const shown = visible(list, now)
@@ -345,7 +347,11 @@ async function loadAll(
     ),
   }
   if ((Object.keys(next) as (keyof typeof next)[]).some(key => next[key] !== now[key]))
-    await update($, view, (v): ChangesView => ({ ...v, ...next }))
+    await update($, view, (v): ChangesView =>
+      v.selected === now.selected && v.patchPath === now.patchPath
+        ? { ...v, ...next }
+        : { ...v, base, baseLabel: diff.base, note: null },
+    )
   const t4 = Date.now()
   record($, {
     why,

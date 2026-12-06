@@ -58,7 +58,7 @@ export async function copyAt(
   } catch {
     return null
   }
-  known.set(folder, copy)
+  if (copy !== null) known.set(folder, copy)
 
   return copy
 }

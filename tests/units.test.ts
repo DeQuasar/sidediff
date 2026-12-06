@@ -78,3 +78,8 @@ test('a new file patch counts its lines without the final newline', async () => 
   expect(newFilePatch('')).toBe('')
   expect(newFilePatch(null)).toMatch(/^Not shown/)
 })
+
+test('a hunk that ends on a blank context line keeps it', async () => {
+  const text = 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n a\n+b\n \n'
+  expect(patches(text).get('x')).toBe('@@ -1,2 +1,3 @@\n a\n+b\n ')
+})
