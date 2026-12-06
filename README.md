@@ -103,6 +103,13 @@ than one worktree. It lists the session's own worktree and the ones it edited,
 not every worktree of the repository. A worktree changed only through shell
 commands does not appear.
 
+The pane keeps up with changes it did not cause. When the session moves to
+another worktree the pane goes with it, and when the worktree it shows is
+removed it returns to the session's own. The branch name and pull request are
+checked after every refresh. While the pane is open it also checks every few
+seconds (`watch_seconds`) whether the branch or commit changed outside Claude,
+such as a `git switch` in another terminal.
+
 ### Commands
 
 | Command | Result |
@@ -122,6 +129,7 @@ Set these in `/config`, under the plugin's name.
 | `preview_lines` | 400 | Diff lines shown before a file is pinned (50 to 3000) |
 | `open_at_start` | true | Open the pane when a session starts |
 | `follow_edits` | true | Switch worktree when Claude edits a file in another one |
+| `watch_seconds` | 5 | How often the open pane checks whether the branch, commit or session folder changed outside Claude; 0 turns it off |
 | `list_ends` | `wrap` | What ↑↓ do at the ends of the file list: `wrap` to the other end, `stop`, or `leave` to move on to the search box or the code |
 | `base` | `auto` | `auto`: uncommitted changes, or the whole branch when there are none. `head`: always uncommitted. `default`: always the whole branch |
 
@@ -181,8 +189,11 @@ line range in the pane while it explains something.
 
 ## How it reads your repository
 
-- It asks Claude Code for diffs and worktrees, and reads nothing outside the
-  repositories the session works in.
+- It asks Claude Code for diffs and worktrees. On its own it reads nothing
+  outside the repositories the session works in.
+- The one exception is `show_code`: it reads whichever file Claude names,
+  inside the repository or not, and shows part of it in the pane. The text
+  goes to the pane only and is not returned to Claude.
 - Claude Code declines to diff some checkouts, such as a linked worktree other
   than the session's own. For a worktree of the session's repository the mod
   runs `git diff` itself, with fsmonitor, hooks, external diff tools, textconv

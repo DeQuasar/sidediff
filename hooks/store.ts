@@ -19,6 +19,7 @@ export const settings = {
   base: 'auto' as 'auto' | 'head' | 'default',
   isFollowingEdits: true,
   listEnds: 'wrap' as 'wrap' | 'stop' | 'leave',
+  watchSeconds: 5,
 }
 
 export const INITIAL: ChangesView = {

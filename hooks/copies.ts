@@ -25,6 +25,21 @@ export function markTouched(root: string): void {
   touched.add(root)
 }
 
+export function untouch(root: string): void {
+  touched.delete(root)
+}
+
+export async function isAlive($: EngineInterface, root: string): Promise<boolean> {
+  const isFolder = await $.fs.stat(root).then(
+    at => at.kind === 'dir',
+    () => false,
+  )
+  if (isFolder) return true
+  const found = await $.vcs.detect({ path: root }).catch(() => null)
+
+  return found?.root === root
+}
+
 export function isTouched(root: string): boolean {
   return touched.has(root)
 }
