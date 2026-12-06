@@ -1,10 +1,10 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { ChangesView } from '../types'
 import { copyAt } from './copies'
 import { show, showSnippet, switchCopy } from './patches'
-import { CODE, INITIAL, MATCH_ROWS, PANE, TITLE, settings, visible, windowTop } from './store'
+import { CODE, INITIAL, MATCH_ROWS, PANE, settings, TITLE, visible, windowTop } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-2',
@@ -48,8 +48,7 @@ async function step($: EngineInterface, by: number): Promise<void> {
     ...v.matches.slice(0, MATCH_ROWS).map((_, index) => `hit${index}`),
   ]
   let at = keys.indexOf(nav.focused ?? '')
-  if (at === -1)
-    at = keys.indexOf(`file${shown.findIndex(f => f.path === v.selected)}`)
+  if (at === -1) at = keys.indexOf(`file${shown.findIndex(f => f.path === v.selected)}`)
   const first = keys.indexOf('search') + 1
   const rows = keys.length - first
   if (by === 0) {
@@ -67,12 +66,7 @@ async function step($: EngineInterface, by: number): Promise<void> {
   const fileAt = /^file(\d+)$/.exec(key)?.[1]
   const file = fileAt === undefined ? undefined : shown[Number(fileAt)]
   if (fileAt !== undefined) {
-    const top = windowTop(
-      v.listTop,
-      Number(fileAt),
-      settings.listRows,
-      shown.length,
-    )
+    const top = windowTop(v.listTop, Number(fileAt), settings.listRows, shown.length)
     if (top !== v.listTop) await update($, view, now => ({ ...now, listTop: top }))
   }
   await focusOn($, key)
@@ -90,9 +84,7 @@ export async function toggleCopies($: EngineInterface): Promise<void> {
 }
 
 export async function closeCopies($: EngineInterface): Promise<void> {
-  await update($, view, v =>
-    v.isCopyListOpen ? { ...v, isCopyListOpen: false } : v,
-  )
+  await update($, view, v => (v.isCopyListOpen ? { ...v, isCopyListOpen: false } : v))
 }
 
 export async function hop($: EngineInterface, by: number): Promise<void> {
@@ -109,10 +101,9 @@ export async function hop($: EngineInterface, by: number): Promise<void> {
     ? COPY
     : ROW_KEY.test(nav.focused ?? '')
       ? LIST
-      : nav.focused ?? ''
+      : (nav.focused ?? '')
   const at = stops.indexOf(here)
-  const stop =
-    stops[at === -1 ? 0 : (at + by + stops.length) % stops.length] ?? 'search'
+  const stop = stops[at === -1 ? 0 : (at + by + stops.length) % stops.length] ?? 'search'
   await closeCopies($)
   if (stop === LIST) nudge($, 0)
   else await focusOn($, stop)

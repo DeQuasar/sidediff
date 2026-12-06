@@ -2,7 +2,14 @@ import type { EngineInterface } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile } from '../types'
 import { diffOf, readPlain } from './git'
-import { CACHED_PATCHES, NEW_FILE_BYTES, PINNED_LINES, PREFETCH_AROUND, PREFETCH_FILES, clip } from './store'
+import {
+  CACHED_PATCHES,
+  clip,
+  NEW_FILE_BYTES,
+  PINNED_LINES,
+  PREFETCH_AROUND,
+  PREFETCH_FILES,
+} from './store'
 
 let generation = 0
 let cacheKey = ''
@@ -40,11 +47,7 @@ export function dropCache(): void {
   generation += 1
 }
 
-export async function newFileText(
-  $: EngineInterface,
-  root: string,
-  path: string,
-): Promise<string> {
+export async function newFileText($: EngineInterface, root: string, path: string): Promise<string> {
   return newFilePatch(await readPlain($, `${root}/${path}`, NEW_FILE_BYTES))
 }
 
@@ -98,8 +101,7 @@ export async function fillCache(
   const mine = generation
   const full = await diffOf($, { path: copy.root, vcs: copy.vcs, base })
   if (mine !== generation) return
-  for (const file of full.files ?? [])
-    if (file.patch) remember(file.path, file.patch)
+  for (const file of full.files ?? []) if (file.patch) remember(file.path, file.patch)
   isCacheFull = true
 }
 

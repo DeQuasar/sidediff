@@ -1,11 +1,41 @@
 import type { ChangesFile } from '../types'
 
 export const DEMO_FILES: ChangesFile[] = [
-  { path: 'app/Billing/InvoiceMailer.php', added: 14, removed: 3, isUntracked: false, isBinary: false },
-  { path: 'app/Billing/LedgerReconciler.php', added: 1200, removed: 0, isUntracked: true, isBinary: false },
-  { path: 'app/Billing/RetryPolicy.php', added: 22, removed: 0, isUntracked: true, isBinary: false },
-  { path: 'resources/js/components/InvoiceRow.tsx', added: 6, removed: 6, isUntracked: false, isBinary: false },
-  { path: 'tests/Feature/InvoiceMailerTest.php', added: 31, removed: 2, isUntracked: false, isBinary: false },
+  {
+    path: 'app/Billing/InvoiceMailer.php',
+    added: 14,
+    removed: 3,
+    isUntracked: false,
+    isBinary: false,
+  },
+  {
+    path: 'app/Billing/LedgerReconciler.php',
+    added: 1200,
+    removed: 0,
+    isUntracked: true,
+    isBinary: false,
+  },
+  {
+    path: 'app/Billing/RetryPolicy.php',
+    added: 22,
+    removed: 0,
+    isUntracked: true,
+    isBinary: false,
+  },
+  {
+    path: 'resources/js/components/InvoiceRow.tsx',
+    added: 6,
+    removed: 6,
+    isUntracked: false,
+    isBinary: false,
+  },
+  {
+    path: 'tests/Feature/InvoiceMailerTest.php',
+    added: 31,
+    removed: 2,
+    isUntracked: false,
+    isBinary: false,
+  },
 ]
 export const DEMO_PATCH = `@@ -18,9 +18,20 @@ final class InvoiceMailer
      public function send(Invoice $invoice): void

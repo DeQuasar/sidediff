@@ -1,15 +1,36 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Timer } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../types'
 import { loadActions, loadBranch, syncBranch } from './branch'
-import { cache, dropCache, fetchAround, newFileText, patchNear, patchOf, prefetch, remember, useCache } from './cache'
+import {
+  cache,
+  dropCache,
+  fetchAround,
+  newFileText,
+  patchNear,
+  patchOf,
+  prefetch,
+  remember,
+  useCache,
+} from './cache'
 import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
 import { diffOf, git } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
-import { INITIAL, PANE, PINNED_LINES, PREFETCH_FILES, SNIPPET_LINES, clip, same, settings, visible, windowTop } from './store'
+import {
+  clip,
+  INITIAL,
+  PANE,
+  PINNED_LINES,
+  PREFETCH_FILES,
+  SNIPPET_LINES,
+  same,
+  settings,
+  visible,
+  windowTop,
+} from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-2',
@@ -52,11 +73,7 @@ async function isOpen($: EngineInterface): Promise<boolean> {
   return panes.some(pane => pane.id === PANE && pane.isShown)
 }
 
-export async function show(
-  $: EngineInterface,
-  path: string,
-  isPinned: boolean,
-): Promise<void> {
+export async function show($: EngineInterface, path: string, isPinned: boolean): Promise<void> {
   const began = Date.now()
   const now = await read($, view)
   const max = isPinned ? PINNED_LINES : settings.previewLines
@@ -67,8 +84,7 @@ export async function show(
     now.snippet === null &&
     !(isPinned && isClipped)
   ) {
-    if (isPinned && now.isFollowing)
-      await update($, view, v => ({ ...v, isFollowing: false }))
+    if (isPinned && now.isFollowing) await update($, view, v => ({ ...v, isFollowing: false }))
 
     return
   }
@@ -114,9 +130,7 @@ export async function show(
   const patch = clip(await patchNear($, copy, now.base, shown, file), max)
   timed(began, false)
   if (mine !== asked) return
-  await update($, view, v =>
-    v.selected === path ? { ...v, patchPath: path, patch } : v,
-  )
+  await update($, view, v => (v.selected === path ? { ...v, patchPath: path, patch } : v))
 }
 
 export async function showSnippet(
@@ -124,8 +138,7 @@ export async function showSnippet(
   at: { path: string; line: number; endLine?: number; note?: string },
 ): Promise<boolean> {
   const copy = await shownCopy($)
-  const full =
-    at.path.startsWith('/') || !copy ? at.path : `${copy.root}/${at.path}`
+  const full = at.path.startsWith('/') || !copy ? at.path : `${copy.root}/${at.path}`
   let text: string
   try {
     text = await $.fs.read(full)
@@ -140,10 +153,7 @@ export async function showSnippet(
     Math.max(Math.trunc(at.endLine ?? line), line) + 60,
     startLine + SNIPPET_LINES - 1,
   )
-  const path =
-    copy && full.startsWith(`${copy.root}/`)
-      ? full.slice(copy.root.length + 1)
-      : at.path
+  const path = copy && full.startsWith(`${copy.root}/`) ? full.slice(copy.root.length + 1) : at.path
   await update($, view, v => ({
     ...v,
     isFollowing: false,
@@ -177,11 +187,7 @@ async function publish(
   return out
 }
 
-async function adopt(
-  $: EngineInterface,
-  copy: ChangesCopy,
-  isCopyPinned: boolean,
-): Promise<void> {
+async function adopt($: EngineInterface, copy: ChangesCopy, isCopyPinned: boolean): Promise<void> {
   dropCache()
   await update($, view, v => ({
     ...v,
@@ -323,8 +329,7 @@ async function loadAll(
   dropCache()
   const list = await publish($, copy, base, diff.files.map(entryOf))
   let selected = now.selected
-  if (now.isFollowing && rel !== undefined && list.some(f => f.path === rel))
-    selected = rel
+  if (now.isFollowing && rel !== undefined && list.some(f => f.path === rel)) selected = rel
   const chosen = list.find(f => f.path === selected) ?? list[0]
   const max =
     !now.isFollowing && chosen?.path === now.selected ? PINNED_LINES : settings.previewLines
@@ -347,10 +352,13 @@ async function loadAll(
     ),
   }
   if ((Object.keys(next) as (keyof typeof next)[]).some(key => next[key] !== now[key]))
-    await update($, view, (v): ChangesView =>
-      v.selected === now.selected && v.patchPath === now.patchPath
-        ? { ...v, ...next }
-        : { ...v, base, baseLabel: diff.base, note: null },
+    await update(
+      $,
+      view,
+      (v): ChangesView =>
+        v.selected === now.selected && v.patchPath === now.patchPath
+          ? { ...v, ...next }
+          : { ...v, base, baseLabel: diff.base, note: null },
     )
   const t4 = Date.now()
   record($, {
@@ -385,8 +393,7 @@ async function load($: EngineInterface, why: string): Promise<void> {
     now = await read($, view)
   }
   const session = await sessionCopy($)
-  const hasMoved =
-    session !== null && lastHome !== undefined && session.root !== lastHome
+  const hasMoved = session !== null && lastHome !== undefined && session.root !== lastHome
   if (session !== null) lastHome = session.root
   const home = now.isCopyPinned && now.copy ? null : session
   let copy = now.copy
@@ -420,8 +427,7 @@ async function load($: EngineInterface, why: string): Promise<void> {
     void loadBranch($)
   }
   const root = copy.root
-  const isShownStill = async (): Promise<boolean> =>
-    (await read($, view)).copy?.root === root
+  const isShownStill = async (): Promise<boolean> => (await read($, view)).copy?.root === root
   const rel =
     touchedPath?.startsWith(`${copy.root}/`) === true
       ? touchedPath.slice(copy.root.length + 1)
@@ -446,7 +452,8 @@ async function poll($: EngineInterface): Promise<void> {
   const head =
     root === ''
       ? ''
-      : ((await git($, root, ['rev-parse', 'HEAD', '--abbrev-ref', 'HEAD']).catch(() => null)) ?? '')
+      : ((await git($, root, ['rev-parse', 'HEAD', '--abbrev-ref', 'HEAD']).catch(() => null)) ??
+        '')
   const cwd = await $.session.cwd()
   const before = seen
   seen = { cwd, root, head }
@@ -462,18 +469,17 @@ export function watch($: EngineInterface, isRestart = false): void {
   seen = undefined
   if (settings.watchSeconds <= 0) return
   try {
-    watching = $.clock.every(settings.watchSeconds * 1000, () => void poll($).catch(() => undefined))
+    watching = $.clock.every(
+      settings.watchSeconds * 1000,
+      () => void poll($).catch(() => undefined),
+    )
     void poll($).catch(() => undefined)
   } catch {
     watching = undefined
   }
 }
 
-export async function refresh(
-  $: EngineInterface,
-  isForced = false,
-  why = 'pane',
-): Promise<void> {
+export async function refresh($: EngineInterface, isForced = false, why = 'pane'): Promise<void> {
   if (isBusy) {
     isStale = true
 

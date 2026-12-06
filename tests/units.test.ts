@@ -38,7 +38,9 @@ test('a slice cut mid-hunk gets a header that counts its own lines', async () =>
 })
 
 test('a clipped diff keeps its last line apart, and text with no hunk is no diff', async () => {
-  expect(sliceDiff('@@ -1 +1 @@\n-a\n+b\n… 5 more lines (x)', whole)?.tail).toBe('… 5 more lines (x)')
+  expect(sliceDiff('@@ -1 +1 @@\n-a\n+b\n… 5 more lines (x)', whole)?.tail).toBe(
+    '… 5 more lines (x)',
+  )
   expect(sliceDiff('plain text', whole)).toBeNull()
 })
 

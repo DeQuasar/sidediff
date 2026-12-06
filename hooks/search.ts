@@ -1,5 +1,5 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { ChangesMatch } from '../types'
 import { cache, fillCache } from './cache'
@@ -13,14 +13,8 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
 
 const GREP_WAIT_MS = 150
 
-async function grep(
-  $: EngineInterface,
-  root: string,
-  value: string,
-): Promise<ChangesMatch[]> {
-  const out = await git($, root, [
-    'grep', '-n', '-I', '-i', '-F', '--max-count', '3', '-e', value,
-  ])
+async function grep($: EngineInterface, root: string, value: string): Promise<ChangesMatch[]> {
+  const out = await git($, root, ['grep', '-n', '-I', '-i', '-F', '--max-count', '3', '-e', value])
   if (out === null) return []
   const found: ChangesMatch[] = []
   for (const row of out.split('\n')) {
@@ -50,9 +44,7 @@ export async function search($: EngineInterface, value: string): Promise<void> {
 
     return
   }
-  await update($, view, v =>
-    v.query === value ? v : { ...v, query: value, listTop: 0 },
-  )
+  await update($, view, v => (v.query === value ? v : { ...v, query: value, listTop: 0 }))
   const now = await read($, view)
   if (now.isDemo) return
   const copy = await shownCopy($)
@@ -61,9 +53,7 @@ export async function search($: EngineInterface, value: string): Promise<void> {
   const hits = [...cache]
     .filter(([, text]) => text.toLowerCase().includes(needle))
     .map(([path]) => path)
-  await update($, view, v =>
-    v.query === value && !same(v.hits, hits) ? { ...v, hits } : v,
-  )
+  await update($, view, v => (v.query === value && !same(v.hits, hits) ? { ...v, hits } : v))
   if (needle.length >= 3) await $.clock.sleep(GREP_WAIT_MS)
   if ((await read($, view)).query !== value) return
   const matches = needle.length >= 3 ? await grep($, copy.root, value) : []

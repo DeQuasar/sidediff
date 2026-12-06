@@ -72,7 +72,9 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     if (e.argv.includes('--numstat')) return said('1\t0\tx.ts\0')
     if (e.argv.includes('ls-files')) return said('y.ts\0z.bin\0')
     if (e.argv.includes('diff'))
-      return said('diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,1 +1,2 @@\n line\n+from git\n')
+      return said(
+        'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,1 +1,2 @@\n line\n+from git\n',
+      )
 
     return said('', 1)
   })
@@ -82,7 +84,9 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     if (/\/locked/.test(e.path)) return { deny: 'stat failed: EACCES' }
     const kind = /\.\w+$/.test(e.path) ? ('file' as const) : ('dir' as const)
 
-    return { value: { kind, size: e.path.endsWith('z.bin') ? 5_000_000 : 3, mtimeMs: 0, isLink: false } }
+    return {
+      value: { kind, size: e.path.endsWith('z.bin') ? 5_000_000 : 3, mtimeMs: 0, isLink: false },
+    }
   })
   on('fs.read', () => ({ value: 'a\nb\n' }))
   on('vcs.detect', (_, e) => {
@@ -157,7 +161,10 @@ test('a second visit to a file asks for no diff', async ($, on) => {
 
 test('in a long list one diff fetches the files around the one pressed', async ($, on) => {
   const seen = engine(on)
-  seen.listed[HOME] = Array.from({ length: 50 }, (_, index) => `f${String(index).padStart(2, '0')}.ts`)
+  seen.listed[HOME] = Array.from(
+    { length: 50 },
+    (_, index) => `f${String(index).padStart(2, '0')}.ts`,
+  )
   await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
   await settle()
   const ui = await $.ui.mount(PANE)

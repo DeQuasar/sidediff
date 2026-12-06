@@ -98,7 +98,15 @@ export async function readPlain(
   }
 }
 
-const ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', f: '\f', v: '\v' }
+const ESCAPES: Record<string, string> = {
+  n: '\n',
+  t: '\t',
+  r: '\r',
+  a: '\x07',
+  b: '\b',
+  f: '\f',
+  v: '\v',
+}
 
 function named(line: string | undefined): string | undefined {
   if (line === undefined) return undefined
@@ -117,8 +125,7 @@ export function patches(text: string): Map<string, string> {
     const at = part.search(/^@@ /m)
     if (at === -1) continue
     const head = part.slice(0, at)
-    const path =
-      named(/^\+\+\+ (.*)$/m.exec(head)?.[1]) ?? named(/^--- (.*)$/m.exec(head)?.[1])
+    const path = named(/^\+\+\+ (.*)$/m.exec(head)?.[1]) ?? named(/^--- (.*)$/m.exec(head)?.[1])
     if (path !== undefined) out.set(path, part.slice(at).replace(/\n+$/, ''))
   }
 
@@ -209,11 +216,7 @@ async function isGone($: EngineInterface, path: string): Promise<boolean> {
   )
 }
 
-async function counted(
-  $: EngineInterface,
-  cwd: string,
-  result: VcsDiffResult,
-): Promise<Diffed> {
+async function counted($: EngineInterface, cwd: string, result: VcsDiffResult): Promise<Diffed> {
   if (!result.files) return result
   const files: Found[] = [...result.files]
   const checks = files
