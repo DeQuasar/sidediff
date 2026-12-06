@@ -1,5 +1,13 @@
 {
   "name": "sidediff",
-  "owner": { "name": "DeQuasar" },
-  "plugins": [{ "name": "changes", "source": "./" }]
+  "description": "A live diff pane beside the chat for Claude Code",
+  "owner": {
+    "name": "DeQuasar"
+  },
+  "plugins": [
+    {
+      "name": "changes",
+      "source": "./"
+    }
+  ]
 }

@@ -1,11 +1,49 @@
-# Changes
+# sidediff
 
-Usage: `/changes [perf|debug|demo]`
+A Claude Code mod that keeps a live diff beside the chat. As Claude edits
+files, the pane lists what changed, shows the diff of the file it just touched,
+and follows it from one worktree to the next.
 
-A pane beside the chat that follows the files Claude changes. It lists the
-changed files of the working copy Claude is editing, shows the selected file's
-diff, searches file names, diffs and the rest of the repository, and links the
-branch's open pull request.
+```
+ main ▾                                                        PR #128
+ 12 files · uncommitted +141 -0
+
+ ╭─────────────────────────────────────────────────────────────────────╮
+ │ Search files and changes                                            │
+ ╰─────────────────────────────────────────────────────────────────────╯
+   M src/billing/mailer.ts                                       +14 -3
+ ▸ M src/billing/retry.ts                                        +22 -0
+   A src/billing/ledger.ts                                      +120 -0
+   M tests/mailer.test.ts                                        +31 -2
+   ↓ 8 more
+ ───────────────────────────────────────────────────────────────────────
+ src/billing/retry.ts                                            +22 -0
+  1  export function shouldRetry(attempt: number): boolean {
+  2 +  return attempt < MAX_ATTEMPTS
+  3  }
+```
+
+The mod is named `changes`, so its command is `/changes`.
+
+## What it does
+
+- **Follows Claude.** Each edit refreshes the list and shows that file's diff.
+- **Follows worktrees.** When Claude or one of its agents edits a file in
+  another worktree, the pane switches to it. A dropdown on the branch name
+  lists the worktrees this session has edited.
+- **Searches.** One box filters by file name, searches inside the diffs, and
+  finds matches in the rest of the repository.
+- **Links the pull request** of the branch on show, when `gh` finds one.
+- **Works by mouse or keyboard.** Click, scroll, Tab and arrows all do what
+  you would expect.
+- **Extends.** Other mods can filter the list, badge files and add buttons
+  through a `$.changes` API.
+
+## Requirements
+
+- Claude Code 2.1.275 or later, in a terminal
+- Git
+- `gh`, signed in, for the pull request link (optional)
 
 ## Install
 
@@ -26,27 +64,53 @@ box, then Plugins, Add marketplace with `DeQuasar/sidediff`, then Add plugin.
 
 ## Using it
 
-- The pane opens when a session starts. `/changes` opens it and gives it the
-  keyboard.
-- Click the pane or press ctrl+x tab to give it the keyboard. Enter on a file
-  pins it and shows up to 3000 lines.
-- The mouse wheel over the file list scrolls the list. Anywhere else it
-  scrolls the diff.
-- Once this session has edited files in more than one worktree, the branch
-  name is a dropdown of the session's own worktree and those it edited. Click
-  it (or press Enter on it) to open the list, click it again or press Esc to
-  close it, and click a worktree to switch. The pane follows the worktree
-  Claude last edited a file in. Picking one keeps it there until your next
-  prompt.
-- Clicking a file gives the pane the keyboard. Tab and Shift+Tab move between
-  the branch, the search box, the file list and the code. ↑↓ work inside the
-  one you are in: they move between files (wrapping at the ends), scroll the
-  code, and Down on the branch opens its list. Esc hands the keys back to the
-  prompt.
-- The engine does not diff a linked worktree other than the session's own, so
-  for those the mod runs `git diff` itself.
-- `/changes perf` prints refresh and file-switch timings. `/changes debug`
-  shows live redraw numbers. `/changes demo` shows sample data.
+The pane opens when a session starts. `/changes` opens it again and puts the
+keyboard in its search box.
+
+### Mouse
+
+| Action | Result |
+| --- | --- |
+| Click a file | Shows its diff, pins it, and gives the pane the keyboard |
+| Wheel over the file list | Scrolls the list |
+| Wheel anywhere else | Scrolls the diff |
+| Click the branch name | Opens the worktree list; click it again to close |
+| Click a worktree | Switches the pane to it |
+
+### Keyboard
+
+Give the pane the keyboard with a click, `/changes` or ctrl+x tab.
+
+| Key | Result |
+| --- | --- |
+| Tab, Shift+Tab | Move between the branch, the search box, the file list and the code |
+| ↑ ↓ in the file list | Move between files, wrapping at the ends |
+| ↑ ↓ on the code | Scroll the diff |
+| ↓ on the branch | Opens the worktree list |
+| Enter on a file | Pins it and shows up to 3000 lines |
+| Enter on a worktree | Switches to it |
+| Esc | Closes the worktree list, or hands the keyboard back to the prompt |
+
+### Following and pinning
+
+The pane follows the file Claude last edited. Picking a file or a worktree
+yourself pins it, shown as `pinned` in the header, until your next prompt.
+
+### Worktrees
+
+The branch name becomes a dropdown once the session has edited files in more
+than one worktree. It lists the session's own worktree and the ones it edited,
+not every worktree of the repository. A worktree changed only through shell
+commands does not appear.
+
+### Commands
+
+| Command | Result |
+| --- | --- |
+| `/changes` | Opens the pane and focuses search |
+| `/changes demo` | Shows sample data |
+| `/changes perf` | Prints refresh and file-switch timings |
+| `/changes debug` | Shows live redraw numbers in the header |
 
 ## Settings
 
@@ -58,12 +122,12 @@ Set these in `/config`, under the plugin's name.
 | `preview_lines` | 400 | Diff lines shown before a file is pinned (50 to 3000) |
 | `open_at_start` | true | Open the pane when a session starts |
 | `follow_edits` | true | Switch worktree when Claude edits a file in another one |
-| `list_ends` | wrap | What ↑↓ do at the ends of the file list: `wrap` to the other end, `stop`, or `leave` to move on to the search box or the code |
+| `list_ends` | `wrap` | What ↑↓ do at the ends of the file list: `wrap` to the other end, `stop`, or `leave` to move on to the search box or the code |
 | `base` | `auto` | `auto`: uncommitted changes, or the whole branch when there are none. `head`: always uncommitted. `default`: always the whole branch |
 
 ## Extending it
 
-Changes adds a `$.changes` noun. Another mod lists `changes` under
+The mod adds a `$.changes` noun. Another mod lists `changes` under
 `dependencies` in its `plugin.json`, which also gives it the types, and then
 calls the noun or hooks its events.
 
@@ -112,15 +176,40 @@ Two things work with no dependency on this noun. A `ui.render` hook on
 replace the pane's drawing. A `vcs.diff` or `vcs.list` hook feeds the pane from
 a version control system other than Git.
 
+The mod also registers a `show_code` tool, which lets Claude put a file and
+line range in the pane while it explains something.
+
+## How it reads your repository
+
+- It asks Claude Code for diffs and worktrees, and reads nothing outside the
+  repositories the session works in.
+- Claude Code declines to diff some checkouts, such as a linked worktree other
+  than the session's own. For those the mod runs `git diff` itself, with
+  fsmonitor, hooks, external diff tools and textconv filters switched off. In
+  that mode a rename shows as a delete plus an add, and at most 200 untracked
+  files are listed.
+- It runs `git branch --show-current` to name the branch and `git grep` for
+  the repository search.
+- It runs `gh pr view` to find the pull request. That is its only network
+  call.
+- `/changes debug` writes timings to `/tmp/changes-perf.log`.
+
 ## Developing
 
 ```sh
 claude plugin validate .
+npx -y -p typescript tsc -p .
 claude plugin test .
 ```
 
-## Tests
+`claude plugin test .` runs the kit tests in `tests/changes.test.tsx`. The kit
+cannot press keys, so `tests/live-smoke.sh` covers the rest: it starts a real
+session in tmux, in a throwaway repository, and drives it with mouse clicks,
+wheel ticks and keys. It needs tmux and sends one Haiku prompt per run.
 
-- `claude plugin test .` runs the kit tests.
-- `tests/live-smoke.sh` drives a real session in tmux with mouse clicks, wheel
-  ticks and keys, in a throwaway repository. It sends one Haiku prompt.
+To run the mod from a checkout, point `CLAUDE_CODE_PLUGIN_DIRS` at the folder
+or start Claude Code with `claude --plugin-dir <folder>`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
