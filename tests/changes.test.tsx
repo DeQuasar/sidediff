@@ -1,5 +1,5 @@
 import type { On } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const HOME = '/repo'
 const OTHER = '/repo/.claude/worktrees/x'
@@ -36,6 +36,9 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const detected: string[] = []
   const gone = new Set<string>()
   const branches: Record<string, string> = {}
+  const heads: Record<string, string> = {}
+  const revs: string[] = []
+  const at = { cwd: HOME }
   const listed: Record<string, string[]> = {
     [HOME]: ['a.ts', 'b.ts', 'c.ts'],
     [OTHER]: ['x.ts'],
@@ -50,12 +53,17 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('ui.focus', () => ({}))
   on('ui.log', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.cwd', () => ({ value: HOME }))
+  on('session.cwd', () => ({ value: at.cwd }))
   on('tool.call', () => ({ result: {} }))
   on('process.run', (_, e) => {
     const said = (stdout: string, exitCode = 0) => ({
       value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
     })
+    if (e.argv[0] === 'git' && e.argv.includes('rev-parse')) {
+      revs.push(e.init?.cwd ?? '')
+
+      return said(heads[e.init?.cwd ?? ''] ?? 'aaa\nmain\n')
+    }
     const branch = branches[e.init?.cwd ?? '']
     if (e.argv[0] === 'git' && e.argv.includes('--show-current') && branch !== undefined)
       return said(`${branch}\n`)
@@ -109,7 +117,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
   })
 
-  return { diffs, detected, listed, gone, branches }
+  return { diffs, detected, listed, gone, branches, heads, revs, at }
 }
 
 const settle = async () => {
@@ -288,6 +296,49 @@ test('a branch switched by a command the mod does not know shows at the next ref
 
   expect(await ui.find({ text: /feat\/new/ })).toBeDefined()
   await ui.unmount()
+})
+
+test('the pane follows the session into another worktree', async ($, on) => {
+  const seen = engine(on)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  await $.tool.call({ tool: 'Edit', file_path: `${HOME}/a.ts`, old_string: 'a', new_string: 'b' })
+  await settle()
+  seen.at.cwd = OTHER
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  const ui = await redrawn($)
+
+  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
+  await ui.unmount()
+})
+
+test('a commit made outside Claude refreshes the open pane', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await clock.advance(5000)
+  const before = seen.diffs.length
+  await clock.advance(5000)
+  expect(seen.diffs.length).toBe(before)
+  seen.heads[HOME] = 'bbb\nmain\n'
+  await clock.advance(5000)
+
+  expect(seen.diffs.length).toBeGreaterThan(before)
+})
+
+test('a new session restarts the outside check instead of adding a second one', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await clock.advance(5000)
+  const before = seen.revs.length
+  await clock.advance(5000)
+
+  expect(seen.revs.length - before).toBe(1)
 })
 
 test('state an earlier version stored is declined', async ($, on) => {
