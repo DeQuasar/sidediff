@@ -20,6 +20,7 @@ jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
