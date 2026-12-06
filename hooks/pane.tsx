@@ -11,7 +11,7 @@ import { sliceCode, sliceDiff, windowOf } from './slice'
 import { CODE, HUNK, INITIAL, MATCH_ROWS, PANE, settings, visible, windowTop } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-2',
+  shape: 'files-3',
 })
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
   shape: 'view-5',
@@ -60,7 +60,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
     const width = Math.max(20, columns - 2)
     const row = (f: ChangesFile): string => {
       const mark = f.path === v.selected ? '▸' : ' '
-      const kind = f.isUntracked ? 'A' : f.isDeleted ? 'D' : 'M'
+      const kind = f.status ?? (f.isUntracked ? 'A' : 'M')
       const badge = f.badge ? `${f.badge.slice(0, 8)} ` : ''
       const counts = `${badge}${f.isBinary ? 'binary' : `+${f.added} -${f.removed}`}`
       const room = Math.max(4, width - counts.length - 5)

@@ -7,7 +7,7 @@ import { show, showSnippet, switchCopy } from './patches'
 import { CODE, INITIAL, MATCH_ROWS, PANE, settings, TITLE, visible, windowTop } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-2',
+  shape: 'files-3',
 })
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
   shape: 'view-5',

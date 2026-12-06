@@ -4,7 +4,7 @@ export type ChangesFile = {
   removed: number
   isUntracked: boolean
   isBinary: boolean
-  isDeleted?: boolean
+  status?: 'A' | 'M' | 'D' | 'R' | 'T'
   badge?: string
 }
 

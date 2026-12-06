@@ -6,7 +6,7 @@ import { refresh, show, showSnippet } from './patches'
 import { INITIAL, PANE, TITLE } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-2',
+  shape: 'files-3',
 })
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
   shape: 'view-5',

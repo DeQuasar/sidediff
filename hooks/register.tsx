@@ -25,7 +25,7 @@ import { drawReport, perfPath, report, toggleVerbose } from './perf'
 import { CODE, INITIAL, PANE, settings, TITLE, visible } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-2',
+  shape: 'files-3',
 })
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
   shape: 'view-5',

@@ -38,7 +38,8 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const branches: Record<string, string> = {}
   const heads: Record<string, string> = {}
   const revs: string[] = []
-  const at = { cwd: HOME }
+  const at = { cwd: HOME, hasStatus: true }
+  const statusCalls: { argv: string[]; env?: Record<string, string> }[] = []
   const listed: Record<string, string[]> = {
     [HOME]: ['a.ts', 'b.ts', 'c.ts'],
     [OTHER]: ['x.ts'],
@@ -63,6 +64,15 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
       revs.push(e.init?.cwd ?? '')
 
       return said(heads[e.init?.cwd ?? ''] ?? 'aaa\nmain\n')
+    }
+    if (e.argv[0] === 'git' && e.argv.includes('--name-status')) {
+      statusCalls.push({ argv: [...e.argv], env: e.init?.env })
+      if (!at.hasStatus || e.init?.cwd !== HOME) return said('', 1)
+      const names = (listed[HOME] ?? []).filter(name => !name.startsWith('new'))
+      const letter = (name: string) =>
+        name.startsWith('gone') ? 'D' : name.startsWith('added') ? 'A' : 'M'
+
+      return said(names.map(name => `${letter(name)}\0${name}\0`).join(''))
     }
     const branch = branches[e.init?.cwd ?? '']
     if (e.argv[0] === 'git' && e.argv.includes('--show-current') && branch !== undefined)
@@ -123,7 +133,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
   })
 
-  return { diffs, detected, listed, gone, branches, heads, revs, at }
+  return { diffs, detected, listed, gone, branches, heads, revs, at, statusCalls }
 }
 
 const settle = async () => {
@@ -198,6 +208,46 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount(pane)
 
     expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/\+2 -0/)
+    await ui.unmount()
+  })
+
+  test(`a file git reports as added shows A (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.listed[HOME] = ['added.ts', 'b.ts']
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/A added\.ts/)
+    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/M b\.ts/)
+    await ui.unmount()
+  })
+
+  test(`the status call reads the index without writing it (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+    await ui.unmount()
+
+    expect(seen.statusCalls.length).toBeGreaterThan(0)
+    expect(seen.statusCalls.every(call => call.env?.GIT_OPTIONAL_LOCKS === '0')).toBe(true)
+    expect(
+      seen.statusCalls.every(
+        ({ argv }) => argv.includes('diff-index') && argv.includes('core.fsmonitor=false'),
+      ),
+    ).toBe(true)
+  })
+
+  test(`a deleted file still shows D when the status call fails (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.at.hasStatus = false
+    seen.listed[HOME] = ['a.ts', 'gone.ts']
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+
+    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/D gone\.ts/)
     await ui.unmount()
   })
 
