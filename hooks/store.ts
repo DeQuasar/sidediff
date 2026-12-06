@@ -39,7 +39,6 @@ export const INITIAL: ChangesView = {
   hits: null,
   patchPath: null,
   patch: '',
-  pr: null,
   actions: [],
   note: null,
   isDemo: false,

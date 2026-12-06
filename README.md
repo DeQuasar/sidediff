@@ -8,26 +8,6 @@ and follows it from one worktree to the next.
 
 The plugin is named `changes`, so its command is `/changes`.
 
-## What it does
-
-- **Follows Claude.** Each edit refreshes the list and shows that file's diff.
-- **Follows worktrees.** When Claude or one of its agents edits a file in
-  another worktree, the pane switches to it. A dropdown on the branch name
-  lists the worktrees this session has edited.
-- **Searches.** One box filters by file name, searches inside the diffs, and
-  finds matches in the rest of the repository.
-- **Links the pull request** of the branch on show, when `gh` finds one.
-- **Works by mouse or keyboard.** Click, scroll, Tab and arrows all do what
-  you would expect.
-- **Extends.** Other plugins can filter the list, badge files and add buttons
-  through a `$.changes` API.
-
-## Requirements
-
-- Claude Code 2.1.275 or later, in a terminal
-- Git
-- `gh`, signed in, for the pull request link (optional)
-
 ## Install
 
 At the prompt of a terminal session:
@@ -44,6 +24,19 @@ claude plugin install changes --marketplace DeQuasar/sidediff
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt
 box, then Plugins, Add marketplace with `DeQuasar/sidediff`, then Add plugin.
+
+## What it does
+
+- **Follows Claude.** Each edit refreshes the list and shows that file's diff.
+- **Follows worktrees.** When Claude or one of its agents edits a file in
+  another worktree, the pane switches to it. A dropdown on the branch name
+  lists the worktrees this session has edited.
+- **Searches.** One box filters by file name, searches inside the diffs, and
+  finds matches in the rest of the repository.
+- **Works by mouse or keyboard.** Click, scroll, Tab and arrows all do what
+  you would expect.
+- **Extends.** Other plugins can filter the list, badge files and add buttons
+  through a `$.changes` API.
 
 ## Using it
 
@@ -88,7 +81,7 @@ commands does not appear.
 
 The pane keeps up with changes it did not cause. When the session moves to
 another worktree the pane goes with it, and when the worktree it shows is
-removed it returns to the session's own. The branch name and pull request are
+removed it returns to the session's own. The branch name is
 checked after every refresh. While the pane is open it also checks every few
 seconds (`watch_seconds`) whether the branch or commit changed outside Claude,
 such as a `git switch` in another terminal.
@@ -170,7 +163,12 @@ a version control system other than Git.
 The plugin also registers a `show_code` tool, which lets Claude put a file and
 line range in the pane while it explains something.
 
-## How it reads your repository
+## What it needs
+
+- Claude Code 2.1.275 or later, in a terminal
+- Git
+
+## What it reads, stores and sends
 
 - It asks Claude Code for diffs and worktrees. On its own it reads nothing
   outside the repositories the session works in.
@@ -180,14 +178,25 @@ line range in the pane while it explains something.
 - Claude Code declines to diff some checkouts, such as a linked worktree other
   than the session's own. For a worktree of the session's repository the plugin
   runs `git diff` itself, with fsmonitor, hooks, external diff tools, textconv
-  and lazy fetches switched off. A checkout whose own git config sets
-  `filter.*` commands is not diffed this way. In that mode a rename shows as a
-  delete plus an add, and at most 200 untracked files are listed.
+  and lazy fetches switched off.
 - It runs `git branch --show-current` to name the branch and `git grep` for
   the repository search.
-- It runs `gh pr view` to find the pull request. That is its only network
+- It makes no network calls.
+- It only watches. It blocks or rewrites no edit, prompt, command or tool
   call.
+- It keeps the file list and what the pane shows in the session's memory,
+  which ends with the session. It stores nothing across sessions.
 - `/changes debug` writes timings to `perf.log` in the plugin's data folder.
+  Nothing else is written to disk.
+
+## Known limits
+
+- The pane is written for the terminal. Its tests pass on the desktop app's
+  surface too, but it has not been tried in the desktop app.
+- A worktree changed only through shell commands does not join the dropdown.
+- A worktree the plugin diffs with `git diff` itself shows a rename as a delete
+  plus an add, and lists at most 200 untracked files. A checkout whose own git
+  config sets `filter.*` commands is not diffed that way at all.
 
 ## Developing
 
@@ -201,8 +210,8 @@ claude plugin test .
 Biome lints and formats the TypeScript and JSON with the rules in
 `biome.json`; `npx -y @biomejs/biome@2.6.10 check --write .` applies its fixes.
 
-`claude plugin test .` runs the kit tests in `tests/changes.test.tsx`. The kit
-cannot press keys, so `tests/live-smoke.sh` covers the rest: it starts a real
+`claude plugin test .` runs the kit tests in `tests/changes.test.tsx`, each on
+the terminal and the desktop surface. The kit cannot press keys, so `tests/live-smoke.sh` covers the rest: it starts a real
 session in tmux, in a throwaway repository, and drives it with mouse clicks,
 wheel ticks and keys. It needs tmux and sends one Haiku prompt per run.
 

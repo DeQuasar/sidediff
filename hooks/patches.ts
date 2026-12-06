@@ -200,7 +200,6 @@ async function adopt($: EngineInterface, copy: ChangesCopy, isCopyPinned: boolea
     patch: '',
     snippet: null,
     listTop: 0,
-    pr: null,
     hits: null,
     matches: [],
     note: null,
@@ -414,7 +413,6 @@ async function load($: EngineInterface, why: string): Promise<void> {
       branch: '',
       copies: [],
       selected: null,
-      pr: null,
       patch: '',
       patchPath: null,
     }))

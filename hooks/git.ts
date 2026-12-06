@@ -35,15 +35,6 @@ export function forgetRefusals(): void {
   refused.clear()
 }
 
-export const GH_ENV = {
-  ...ENV,
-  GIT_CONFIG_COUNT: '2',
-  GIT_CONFIG_KEY_0: 'core.fsmonitor',
-  GIT_CONFIG_VALUE_0: 'false',
-  GIT_CONFIG_KEY_1: 'core.hooksPath',
-  GIT_CONFIG_VALUE_1: '/dev/null',
-}
-
 export async function git(
   $: EngineInterface,
   cwd: string,
