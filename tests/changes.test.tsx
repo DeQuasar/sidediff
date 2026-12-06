@@ -31,7 +31,7 @@ const file = (path: string, isStatOnly: boolean | undefined) => ({
   ...(isStatOnly ? {} : { patch: `@@ -1,1 +1,2 @@\n line\n+new in ${path}` }),
 })
 
-function engine(on: On, isRefusingOther = false) {
+function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const diffs: Diffed[] = []
   const detected: string[] = []
   const listed: Record<string, string[]> = {
@@ -55,6 +55,7 @@ function engine(on: On, isRefusingOther = false) {
       value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
     })
     if (!isRefusingOther || e.init?.cwd !== OTHER || e.argv[0] !== 'git') return said('', 1)
+    if (e.argv.includes('config')) return hasFilters ? said('filter.x.clean sh\n') : said('', 1)
     if (e.argv.includes('--numstat')) return said('1\t0\tx.ts\n')
     if (e.argv.includes('ls-files')) return said('')
     if (e.argv.includes('diff'))
@@ -234,6 +235,16 @@ test('a worktree the engine will not diff is read with git', async ($, on) => {
 
   expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
   expect(await ui.find({ text: /from git/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a refused worktree that sets git filters is not read with git', async ($, on) => {
+  engine(on, true, true)
+  await inOther($)
+  const ui = await redrawn($)
+
+  expect(await ui.find({ text: /git filters/ })).toBeDefined()
+  expect(await ui.find({ text: /from git/ })).toBeUndefined()
   await ui.unmount()
 })
 

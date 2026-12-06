@@ -184,15 +184,16 @@ line range in the pane while it explains something.
 - It asks Claude Code for diffs and worktrees, and reads nothing outside the
   repositories the session works in.
 - Claude Code declines to diff some checkouts, such as a linked worktree other
-  than the session's own. For those the mod runs `git diff` itself, with
-  fsmonitor, hooks, external diff tools and textconv filters switched off. In
-  that mode a rename shows as a delete plus an add, and at most 200 untracked
-  files are listed.
+  than the session's own. For a worktree of the session's repository the mod
+  runs `git diff` itself, with fsmonitor, hooks, external diff tools, textconv
+  and lazy fetches switched off. A checkout whose own git config sets
+  `filter.*` commands is not diffed this way. In that mode a rename shows as a
+  delete plus an add, and at most 200 untracked files are listed.
 - It runs `git branch --show-current` to name the branch and `git grep` for
   the repository search.
 - It runs `gh pr view` to find the pull request. That is its only network
   call.
-- `/changes debug` writes timings to `/tmp/changes-perf.log`.
+- `/changes debug` writes timings to `perf.log` in the mod's data folder.
 
 ## Developing
 

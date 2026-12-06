@@ -45,7 +45,7 @@ let owed = 0
 let isMoving = false
 let isEntering = false
 const WATCHED = new Set(['Edit', 'Write', 'NotebookEdit', 'Bash'])
-const PERF_FILE = '/tmp/changes-perf.log'
+let perfFile: string | undefined
 
 type Frame = { at: number; offset: number; spent: number; isShift: boolean }
 const frames: Frame[] = []
@@ -55,6 +55,12 @@ let focused: string | undefined
 let listFrom = 0
 let listTo = 0
 let listTotal = 0
+
+async function perfPath($: EngineInterface): Promise<string> {
+  perfFile ??= `${(await $.process.hookEnv()).CLAUDE_PLUGIN_DATA}/perf.log`
+
+  return perfFile
+}
 
 function fpsLine(now: number): string {
   const recent = frames.filter(frame => now - frame.at <= 1000)
@@ -384,10 +390,11 @@ export const register: Register = (on, options) => {
     if (arg === 'perf') return { text: report(drawReport().split('\n').slice(0, 3)) }
     if (arg === 'debug') {
       const isOn = toggleVerbose()
+      const file = isOn ? await perfPath($).catch(() => undefined) : undefined
 
       return {
         text: isOn
-          ? `Changes: the pane header now shows live fps, and each refresh logs a timing line. Frame log: ${PERF_FILE}`
+          ? `Changes: the pane header now shows live fps, and each refresh logs a timing line.${file === undefined ? '' : ` Frame log: ${file}`}`
           : 'Changes: timing lines go to the debug log only.',
       }
     }
@@ -614,7 +621,9 @@ export const register: Register = (on, options) => {
     if (frames.length > 400) frames.shift()
     drawn += 1
     if (isVerbose && drawn % 10 === 0)
-      void $.fs.write(PERF_FILE, drawReport()).catch(() => undefined)
+      void perfPath($)
+        .then(file => $.fs.write(file, drawReport()))
+        .catch(() => undefined)
     const added = all.reduce((sum, f) => sum + f.added, 0)
     const removed = all.reduce((sum, f) => sum + f.removed, 0)
     const pick = (path: string, key: string) => async () => {

@@ -13,13 +13,23 @@ const SAFE = [
   'core.quotePath=false',
 ]
 const PLAIN = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color']
+const ENV = { GIT_NO_LAZY_FETCH: '1' }
 
-async function git(
+export const GH_ENV = {
+  ...ENV,
+  GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'core.fsmonitor',
+  GIT_CONFIG_VALUE_0: 'false',
+  GIT_CONFIG_KEY_1: 'core.hooksPath',
+  GIT_CONFIG_VALUE_1: '/dev/null',
+}
+
+export async function git(
   $: EngineInterface,
   cwd: string,
   args: readonly string[],
 ): Promise<string | null> {
-  const ran = await $.process.run(['git', ...SAFE, ...args], { cwd })
+  const ran = await $.process.run(['git', ...SAFE, ...args], { cwd, env: ENV })
 
   return ran.exitCode === 0 ? ran.stdout : null
 }
@@ -38,6 +48,22 @@ async function mainline(
   }
 
   return null
+}
+
+async function hasFilters($: EngineInterface, cwd: string): Promise<boolean> {
+  const ask = async (...args: string[]): Promise<number> =>
+    (
+      await $.process.run(['git', ...SAFE, 'config', ...args], {
+        cwd,
+        env: ENV,
+      })
+    ).exitCode
+  const filters = ['--includes', '--get-regexp', '^filter\\.']
+  if ((await ask('--local', ...filters)) !== 1) return true
+  if ((await ask('--local', '--includes', '--get', 'extensions.worktreeConfig')) === 1)
+    return false
+
+  return (await ask('--worktree', ...filters)) !== 1
 }
 
 function patches(text: string): Map<string, string> {
@@ -120,8 +146,13 @@ export async function diffOf($: EngineInterface, ask: Ask): Promise<VcsDiffResul
   if (core.files || ask.vcs !== 'git') return core
   const isRefused = /layout, settings or git was refused/.test(core.unknown ?? '')
   const home = await sessionCopy($)
-  if (!isRefused && (home === null || home.root === ask.path)) return core
+  if (home === null || (!isRefused && home.root === ask.path)) return core
   try {
+    const ours = await $.vcs.list({ path: home.root })
+    if (!ours.some(copy => copy.path === ask.path)) return core
+    if (await hasFilters($, ask.path))
+      return { unknown: 'This checkout sets git filters, so it is not diffed here.' }
+
     return await linked($, ask)
   } catch {
     return core

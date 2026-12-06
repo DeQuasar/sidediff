@@ -11,7 +11,7 @@ import type {
 } from '../types'
 import { isTouched, loadCopies, sessionCopy } from './copies'
 import { DEMO_PATCHES } from './demo'
-import { diffOf } from './git'
+import { GH_ENV, diffOf, git } from './git'
 import { INITIAL, PANE, PINNED_LINES, PREFETCH_FILES, SNIPPET_LINES, clip, same, settings, windowTop } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
@@ -341,13 +341,12 @@ async function grep(
   root: string,
   value: string,
 ): Promise<ChangesMatch[]> {
-  const out = await $.process.run(
-    ['git', 'grep', '-n', '-I', '-i', '-F', '--max-count', '3', '-e', value],
-    { cwd: root },
-  )
-  if (out.exitCode !== 0) return []
+  const out = await git($, root, [
+    'grep', '-n', '-I', '-i', '-F', '--max-count', '3', '-e', value,
+  ])
+  if (out === null) return []
   const found: ChangesMatch[] = []
-  for (const row of out.stdout.split('\n')) {
+  for (const row of out.split('\n')) {
     const hit = /^([^:]+):(\d+):(.*)$/.exec(row)
     if (!hit) continue
     found.push({
@@ -681,17 +680,15 @@ export async function loadBranch($: EngineInterface): Promise<void> {
     const copy = await shownCopy($)
     if (!copy) return
     void loadCopies($, copy)
-    const git = await $.process.run(['git', 'branch', '--show-current'], {
-      cwd: copy.root,
-    })
-    const branch = git.exitCode === 0 ? git.stdout.trim() : ''
+    const branch =
+      (await git($, copy.root, ['branch', '--show-current']))?.trim() ?? ''
     const isCurrent = async (): Promise<boolean> =>
       ((await read($, view)).copy?.root ?? copy.root) === copy.root
     if ((await isCurrent()) && branch !== (await read($, view)).branch)
       await update($, view, v => ({ ...v, branch }))
     const gh = await $.process.run(
       ['gh', 'pr', 'view', '--json', 'number,url,state'],
-      { cwd: copy.root },
+      { cwd: copy.root, env: GH_ENV },
     )
     let pr: ChangesView['pr'] = null
     if (gh.exitCode === 0) {
@@ -700,7 +697,8 @@ export async function loadBranch($: EngineInterface): Promise<void> {
         url: string
         state: string
       }
-      if (found.state === 'OPEN') pr = { number: found.number, url: found.url }
+      if (found.state === 'OPEN' && /^https:\/\//.test(String(found.url)))
+        pr = { number: found.number, url: found.url }
     }
     if ((await isCurrent()) && !same(pr, (await read($, view)).pr))
       await update($, view, v => ({ ...v, pr }))
