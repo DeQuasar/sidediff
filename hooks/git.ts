@@ -175,7 +175,7 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
     label = found.label
   }
   const only = ask.paths && ask.paths.length > 0 ? ['--', ...ask.paths] : []
-  const stat = await git($, cwd, ['diff', ...PLAIN, '--numstat', '-z', from, ...only])
+  const stat = await git($, cwd, ['diff-index', ...PLAIN, '--numstat', '-z', from, ...only])
   if (stat === null) return { unknown: 'Git did not answer' }
   const files: VcsDiffFile[] = []
   for (const line of stat.split('\0')) {
@@ -209,7 +209,7 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
   )
   files.sort((a, b) => a.path.localeCompare(b.path))
   if (ask.isStatOnly) return { base: label, files }
-  const text = await git($, cwd, ['diff', ...PLAIN, from, ...only])
+  const text = await git($, cwd, ['diff-index', '-p', ...PLAIN, from, ...only])
   const found = patches(text ?? '')
 
   return {
