@@ -26,7 +26,7 @@ const file = (path: string, isStatOnly: boolean | undefined) => ({
   added: /^(new|gone|trim|locked)/.test(path) ? 0 : 1,
   removed: /^(gone|trim|locked)/.test(path) && !path.includes('empty') ? 3 : 0,
   isUntracked: path.startsWith('new'),
-  isBinary: false,
+  isBinary: path.endsWith('.png'),
   renamedFrom: null,
   ...(isStatOnly ? {} : { patch: `@@ -1,1 +1,2 @@\n line\n+new in ${path}` }),
 })
@@ -198,6 +198,17 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount(pane)
 
     expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/\+2 -0/)
+    await ui.unmount()
+  })
+
+  test(`a binary file says binary instead of line counts (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.listed[HOME] = ['a.ts', 'logo.png']
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+
+    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/logo\.png +binary$/)
     await ui.unmount()
   })
 
