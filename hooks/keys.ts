@@ -19,7 +19,10 @@ export const ROW_KEY = /^(file|hit)\d+$/
 export const EDGE_TOP = 'edgeTop'
 export const EDGE_BOTTOM = 'edgeBottom'
 const LIST = 'list'
-export const nav: { focused: string | undefined } = { focused: undefined }
+export const nav: { focused: string | undefined; stepping: string | undefined } = {
+  focused: undefined,
+  stepping: undefined,
+}
 let owed = 0
 let isMoving = false
 let isEntering = false
@@ -69,7 +72,12 @@ async function step($: EngineInterface, by: number): Promise<void> {
     const top = windowTop(v.listTop, Number(fileAt), settings.listRows, shown.length)
     if (top !== v.listTop) await update($, view, now => ({ ...now, listTop: top }))
   }
-  await focusOn($, key)
+  nav.stepping = key
+  try {
+    await focusOn($, key)
+  } finally {
+    nav.stepping = undefined
+  }
   nav.focused = key
   const hitAt = /^hit(\d+)$/.exec(key)?.[1]
   const match = hitAt === undefined ? undefined : v.matches[Number(hitAt)]
