@@ -9,6 +9,7 @@ export const CODE = 'code'
 export const OVERSCAN = 200
 export const PREFETCH_FILES = 40
 export const PREFETCH_AROUND = 6
+export const CACHED_PATCHES = 300
 export const COUNTED_BYTES = 1_000_000
 export const NEW_FILE_BYTES = 2_000_000
 export const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/

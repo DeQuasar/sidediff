@@ -21,6 +21,7 @@ const PLAIN = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color']
 const ENV = { GIT_NO_LAZY_FETCH: '1' }
 const FILTERS = 'This checkout sets git filters, so it is not diffed here.'
 const READS = 16
+const COUNTED_FILES = 2000
 const refused = new Set<string>()
 
 export function forgetRefusals(): void {
@@ -175,6 +176,32 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
   }
 }
 
+const counts = new Map<string, { size: number; mtimeMs: number; added: number }>()
+
+async function lineCount($: EngineInterface, path: string): Promise<number | null> {
+  try {
+    const at = await $.fs.stat(path)
+    if (at.kind !== 'file' || at.isLink || at.size > COUNTED_BYTES) return null
+    const known = counts.get(path)
+    if (known && known.size === at.size && known.mtimeMs === at.mtimeMs) return known.added
+    const text = await $.fs.read(path)
+    const added = text === '' ? 0 : text.replace(/\n$/, '').split('\n').length
+    if (counts.size >= COUNTED_FILES) counts.clear()
+    counts.set(path, { size: at.size, mtimeMs: at.mtimeMs, added })
+
+    return added
+  } catch {
+    return null
+  }
+}
+
+async function isGone($: EngineInterface, path: string): Promise<boolean> {
+  return $.fs.stat(path).then(
+    () => false,
+    (error: unknown) => /ENOENT/.test(String(error)),
+  )
+}
+
 async function counted(
   $: EngineInterface,
   cwd: string,
@@ -184,26 +211,18 @@ async function counted(
   const files: Found[] = [...result.files]
   const checks = files
     .map((file, index) => ({ file, index }))
-    .filter(({ file }) =>
-      file.isUntracked
-        ? !file.isBinary && file.added === 0
-        : file.added === 0 && file.removed > 0,
-    )
+    .filter(({ file }) => file.added === 0 && !(file.isUntracked && file.isBinary))
   for (let at = 0; at < checks.length; at += READS)
     await Promise.all(
       checks.slice(at, at + READS).map(async ({ file, index }) => {
+        const full = `${cwd}/${file.path}`
         if (!file.isUntracked) {
-          const isThere = await $.fs.stat(`${cwd}/${file.path}`).then(
-            () => true,
-            () => false,
-          )
-          if (!isThere) files[index] = { ...file, isDeleted: true }
+          if (await isGone($, full)) files[index] = { ...file, isDeleted: true }
 
           return
         }
-        const text = await readPlain($, `${cwd}/${file.path}`, COUNTED_BYTES)
-        if (text !== null && text !== '')
-          files[index] = { ...file, added: text.replace(/\n$/, '').split('\n').length }
+        const added = await lineCount($, full)
+        if (added !== null) files[index] = { ...file, added }
       }),
     )
 
@@ -211,7 +230,10 @@ async function counted(
 }
 
 export async function diffOf($: EngineInterface, ask: Ask): Promise<Diffed> {
-  return counted($, ask.path, await diffOfAny($, ask))
+  const found = await diffOfAny($, ask)
+  const isListing = ask.isStatOnly === true || (ask.paths?.length ?? 0) > 0
+
+  return isListing ? counted($, ask.path, found) : found
 }
 
 async function diffOfAny($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {

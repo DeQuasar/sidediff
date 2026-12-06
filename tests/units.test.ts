@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { newFilePatch } from '../hooks/cache'
 import { patches } from '../hooks/git'
 import { sliceDiff, windowOf } from '../hooks/slice'
 import { clip, windowTop } from '../hooks/store'
@@ -69,4 +70,11 @@ test('git patches are keyed by path for spaced, quoted and deleted files', async
 
   expect([...found.keys()]).toEqual(['my file.txt', 'q"x\ty.txt', 'gone.txt'])
   expect(found.get('my file.txt')).toBe('@@ -1 +1,2 @@\n a\n+b')
+})
+
+test('a new file patch counts its lines without the final newline', async () => {
+  expect(newFilePatch('a\nb\n')).toBe('@@ -0,0 +1,2 @@\n+a\n+b')
+  expect(newFilePatch('a\nb')).toBe('@@ -0,0 +1,2 @@\n+a\n+b')
+  expect(newFilePatch('')).toBe('')
+  expect(newFilePatch(null)).toMatch(/^Not shown/)
 })

@@ -3,7 +3,7 @@ import type { EngineInterface, Timer } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../types'
 import { loadActions, loadBranch, syncBranch } from './branch'
-import { cache, dropCache, fetchAround, newFileText, patchNear, patchOf, prefetch, useCache } from './cache'
+import { cache, dropCache, fetchAround, newFileText, patchNear, patchOf, prefetch, remember, useCache } from './cache'
 import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
 import { diffOf, git } from './git'
@@ -242,7 +242,7 @@ async function loadOne(
       ? undefined
       : hit.patch || (hit.isUntracked ? await newFileText($, copy.root, rel) : '')
     if (fresh === undefined) cache.delete(rel)
-    else cache.set(rel, fresh)
+    else remember(rel, fresh)
     const t3 = Date.now()
     const list = await publish($, copy, 'head', merged)
     const isShown =
