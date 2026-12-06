@@ -1,4 +1,4 @@
-import type { ChangesView } from '../types'
+import type { ChangesFile, ChangesView } from '../types'
 
 export const PANE = 'changes'
 export const TITLE = 'Changes'
@@ -66,4 +66,17 @@ export function windowTop(
   if (at >= next + rows) next = at - rows + 1
 
   return Math.min(Math.max(0, next), last)
+}
+
+export function visible(
+  all: readonly ChangesFile[],
+  v: ChangesView,
+): ChangesFile[] {
+  const needle = v.query.toLowerCase()
+  if (needle === '') return [...all]
+
+  return all.filter(
+    f =>
+      f.path.toLowerCase().includes(needle) || v.hits?.includes(f.path) === true,
+  )
 }

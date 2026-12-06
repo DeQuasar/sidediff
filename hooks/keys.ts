@@ -1,0 +1,163 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface } from 'claude-code'
+
+import type { ChangesView } from '../types'
+import { copyAt } from './copies'
+import { show, showSnippet, switchCopy } from './patches'
+import { CODE, INITIAL, MATCH_ROWS, PANE, TITLE, settings, visible, windowTop } from './store'
+
+const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
+  shape: 'files-2',
+})
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
+  shape: 'view-5',
+})
+
+export const COPY = 'copy'
+export const COPY_KEY = /^copy\d*$/
+export const ROW_KEY = /^(file|hit)\d+$/
+export const EDGE_TOP = 'edgeTop'
+export const EDGE_BOTTOM = 'edgeBottom'
+const LIST = 'list'
+export const nav: { focused: string | undefined } = { focused: undefined }
+let owed = 0
+let isMoving = false
+let isEntering = false
+
+export const hasCopyList = (v: ChangesView): boolean =>
+  v.copies.length > 1 && v.copy !== null && !v.isDemo
+
+export async function take($: EngineInterface, key: string): Promise<void> {
+  await closeCopies($)
+  await $.ui.open({ id: PANE, title: TITLE, focus: true })
+  void focusOn($, key)
+}
+
+export async function focusOn($: EngineInterface, key: string): Promise<void> {
+  const moved = await $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
+  if (moved !== undefined && moved.deny === undefined) nav.focused = key
+}
+
+async function step($: EngineInterface, by: number): Promise<void> {
+  const v = await read($, view)
+  const shown = visible(await read($, files), v)
+  const keys = [
+    ...(hasCopyList(v) ? [COPY] : []),
+    'search',
+    ...shown.map((_, index) => `file${index}`),
+    ...v.matches.slice(0, MATCH_ROWS).map((_, index) => `hit${index}`),
+  ]
+  let at = keys.indexOf(nav.focused ?? '')
+  if (at === -1)
+    at = keys.indexOf(`file${shown.findIndex(f => f.path === v.selected)}`)
+  const first = keys.indexOf('search') + 1
+  const rows = keys.length - first
+  if (by === 0) {
+    at = keys.indexOf(`file${shown.findIndex(f => f.path === v.selected)}`)
+    if (at < first) at = first
+  }
+  const isInList = at >= first && settings.listEnds !== 'leave' && rows > 0
+  let to = Math.min(keys.length - 1, Math.max(0, at + by))
+  if (isInList && settings.listEnds === 'stop')
+    to = Math.min(keys.length - 1, Math.max(first, at + by))
+  if (isInList && settings.listEnds === 'wrap')
+    to = first + ((((at - first + by) % rows) + rows) % rows)
+  const key = keys[to]
+  if (key === undefined || (key === nav.focused && by !== 0)) return
+  const fileAt = /^file(\d+)$/.exec(key)?.[1]
+  const file = fileAt === undefined ? undefined : shown[Number(fileAt)]
+  if (fileAt !== undefined) {
+    const top = windowTop(
+      v.listTop,
+      Number(fileAt),
+      settings.listRows,
+      shown.length,
+    )
+    if (top !== v.listTop) await update($, view, now => ({ ...now, listTop: top }))
+  }
+  await focusOn($, key)
+  nav.focused = key
+  const hitAt = /^hit(\d+)$/.exec(key)?.[1]
+  const match = hitAt === undefined ? undefined : v.matches[Number(hitAt)]
+  if (file) await show($, file.path, false)
+  if (match) await showSnippet($, match)
+}
+
+export async function toggleCopies($: EngineInterface): Promise<void> {
+  await update($, view, v => ({ ...v, isCopyListOpen: !v.isCopyListOpen }))
+  await $.ui.open({ id: PANE, title: TITLE, focus: true })
+  void focusOn($, COPY)
+}
+
+export async function closeCopies($: EngineInterface): Promise<void> {
+  await update($, view, v =>
+    v.isCopyListOpen ? { ...v, isCopyListOpen: false } : v,
+  )
+}
+
+export async function hop($: EngineInterface, by: number): Promise<void> {
+  const v = await read($, view)
+  const hasList = visible(await read($, files), v).length + v.matches.length > 0
+  const hasCode = v.patchPath !== null || (v.snippet !== null && !v.isFollowing)
+  const stops = [
+    ...(hasCopyList(v) ? [COPY] : []),
+    'search',
+    ...(hasList ? [LIST] : []),
+    ...(hasCode ? [CODE] : []),
+  ]
+  const here = COPY_KEY.test(nav.focused ?? '')
+    ? COPY
+    : ROW_KEY.test(nav.focused ?? '')
+      ? LIST
+      : nav.focused ?? ''
+  const at = stops.indexOf(here)
+  const stop =
+    stops[at === -1 ? 0 : (at + by + stops.length) % stops.length] ?? 'search'
+  await closeCopies($)
+  if (stop === LIST) nudge($, 0)
+  else await focusOn($, stop)
+}
+
+async function move($: EngineInterface, by: number): Promise<void> {
+  const v = await read($, view)
+  if (nav.focused === COPY && !v.isCopyListOpen && by !== 0) {
+    if (by > 0) await toggleCopies($)
+
+    return
+  }
+  if (nav.focused === 'search' && by < 0) return
+  if (!v.isCopyListOpen || !COPY_KEY.test(nav.focused ?? '')) return step($, by)
+  const keys = [COPY, ...v.copies.map((_, index) => `${COPY}${index}`)]
+  const at = keys.indexOf(nav.focused ?? '')
+  const key = keys[Math.min(keys.length - 1, Math.max(0, at + by))]
+  if (key !== undefined && key !== nav.focused) {
+    await focusOn($, key)
+    nav.focused = key
+  }
+}
+
+export function nudge($: EngineInterface, by: number): void {
+  owed += by
+  isEntering = isEntering || by === 0
+  if (isMoving) return
+  isMoving = true
+  void (async () => {
+    try {
+      while (owed !== 0 || isEntering) {
+        const now = owed
+        owed = 0
+        isEntering = false
+        await move($, now)
+      }
+    } finally {
+      isMoving = false
+    }
+  })().catch(() => undefined)
+}
+
+export async function pickCopy($: EngineInterface, root: string): Promise<void> {
+  await closeCopies($)
+  await focusOn($, COPY)
+  const copy = await copyAt($, root)
+  if (copy) await switchCopy($, copy, true)
+}

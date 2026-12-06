@@ -101,3 +101,7 @@ export async function loadCopies(
   if (!same(rows, before))
     await update($, view, v => ({ ...v, copies: rows }))
 }
+
+export async function shownCopy($: EngineInterface): Promise<ChangesCopy | null> {
+  return (await read($, view)).copy ?? (await sessionCopy($))
+}
