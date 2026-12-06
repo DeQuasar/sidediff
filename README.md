@@ -1,12 +1,12 @@
 # sidediff
 
-A Claude Code mod that keeps a live diff beside the chat. As Claude edits
+A Claude Code plugin that keeps a live diff beside the chat. As Claude edits
 files, the pane lists what changed, shows the diff of the file it just touched,
 and follows it from one worktree to the next.
 
 ![The Changes pane beside a Claude Code session: Claude documents the Gleam port of Laravel's service container, which replaces the deleted Illuminate Container class, and the pane lists the branch's changed files with that file's diff](docs/screenshot.png)
 
-The mod is named `changes`, so its command is `/changes`.
+The plugin is named `changes`, so its command is `/changes`.
 
 ## What it does
 
@@ -19,7 +19,7 @@ The mod is named `changes`, so its command is `/changes`.
 - **Links the pull request** of the branch on show, when `gh` finds one.
 - **Works by mouse or keyboard.** Click, scroll, Tab and arrows all do what
   you would expect.
-- **Extends.** Other mods can filter the list, badge files and add buttons
+- **Extends.** Other plugins can filter the list, badge files and add buttons
   through a `$.changes` API.
 
 ## Requirements
@@ -118,7 +118,7 @@ Set these in `/config`, under the plugin's name.
 
 ## Extending it
 
-The mod adds a `$.changes` noun. Another mod lists `changes` under
+The plugin adds a `$.changes` noun. Another plugin lists `changes` under
 `dependencies` in its `plugin.json`, which also gives it the types, and then
 calls the noun or hooks its events.
 
@@ -135,7 +135,7 @@ calls the noun or hooks its events.
 | `changes.actions` | After each load | Add `{ id, label, hotkey? }` buttons under the header (six at most) |
 | `changes.act` | When one of those buttons is pressed | Do the work for its own `id` |
 
-A mod that hides lock files and adds a button:
+A plugin that hides lock files and adds a button:
 
 ```ts
 import type { Register } from 'claude-code'
@@ -167,7 +167,7 @@ Two things work with no dependency on this noun. A `ui.render` hook on
 replace the pane's drawing. A `vcs.diff` or `vcs.list` hook feeds the pane from
 a version control system other than Git.
 
-The mod also registers a `show_code` tool, which lets Claude put a file and
+The plugin also registers a `show_code` tool, which lets Claude put a file and
 line range in the pane while it explains something.
 
 ## How it reads your repository
@@ -178,7 +178,7 @@ line range in the pane while it explains something.
   inside the repository or not, and shows part of it in the pane. The text
   goes to the pane only and is not returned to Claude.
 - Claude Code declines to diff some checkouts, such as a linked worktree other
-  than the session's own. For a worktree of the session's repository the mod
+  than the session's own. For a worktree of the session's repository the plugin
   runs `git diff` itself, with fsmonitor, hooks, external diff tools, textconv
   and lazy fetches switched off. A checkout whose own git config sets
   `filter.*` commands is not diffed this way. In that mode a rename shows as a
@@ -187,7 +187,7 @@ line range in the pane while it explains something.
   the repository search.
 - It runs `gh pr view` to find the pull request. That is its only network
   call.
-- `/changes debug` writes timings to `perf.log` in the mod's data folder.
+- `/changes debug` writes timings to `perf.log` in the plugin's data folder.
 
 ## Developing
 
@@ -206,7 +206,7 @@ cannot press keys, so `tests/live-smoke.sh` covers the rest: it starts a real
 session in tmux, in a throwaway repository, and drives it with mouse clicks,
 wheel ticks and keys. It needs tmux and sends one Haiku prompt per run.
 
-To run the mod from a checkout, point `CLAUDE_CODE_PLUGIN_DIRS` at the folder
+To run the plugin from a checkout, point `CLAUDE_CODE_PLUGIN_DIRS` at the folder
 or start Claude Code with `claude --plugin-dir <folder>`.
 
 CI runs Biome, ShellCheck on `tests/*.sh`, actionlint on the workflows,

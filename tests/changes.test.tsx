@@ -345,7 +345,7 @@ test('a removed worktree hands the pane back to the session folder', async ($, o
   await ui.unmount()
 })
 
-test('a branch switched by a command the mod does not know shows at the next refresh', async ($, on) => {
+test('a branch switched by a command the plugin does not know shows at the next refresh', async ($, on) => {
   const seen = engine(on)
   await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
   await settle()
@@ -435,7 +435,7 @@ test('a wheel tick over the list scrolls the list, not the diff', async ($, on) 
 })
 
 test(
-  'another mod filters the list, badges files and adds an action',
+  'another plugin filters the list, badges files and adds an action',
   {
     plugins: [
       {
