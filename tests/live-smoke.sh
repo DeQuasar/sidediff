@@ -1,8 +1,8 @@
 #!/bin/bash
-# Usage: tests/live-smoke.sh [mod folder]   (needs tmux; sends one Haiku prompt)
+# Usage: tests/live-smoke.sh [plugin folder]   (needs tmux; sends one Haiku prompt)
 # shellcheck disable=SC2329 # has, lacks and row are called through check
 set -u
-MOD=$(cd "${1:-$(dirname "$0")/..}" && pwd)
+PLUGIN=$(cd "${1:-$(dirname "$0")/..}" && pwd)
 WORK=$(cd "$(mktemp -d)" && pwd -P)
 S=changes-smoke-$$
 fails=0
@@ -19,7 +19,7 @@ seq 1 120 | sed 's/^/line /' >> a.txt
 echo changed >> wt/x/a.txt
 
 tmux new-session -d -s $S -x 170 -y 45 -c "$WORK/repo" \
-  "claude --model haiku --settings '{\"env\":{\"CLAUDE_CODE_PLUGIN_DIRS\":\"$MOD\"}}'"
+  "claude --model haiku --settings '{\"env\":{\"CLAUDE_CODE_PLUGIN_DIRS\":\"$PLUGIN\"}}'"
 
 screen() { tmux capture-pane -t $S -p; }
 await() {
