@@ -1,0 +1,55 @@
+{
+  "name": "changes",
+  "version": "0.2.3",
+  "description": "A pane beside the chat that follows the files Claude changes, in whichever worktree it edits: live diff, search, a PR link, and a $.changes API other mods extend",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "userConfig": {
+    "list_rows": {
+      "type": "number",
+      "title": "File rows",
+      "description": "How many changed files the list shows at once (3 to 30)",
+      "default": 8
+    },
+    "preview_lines": {
+      "type": "number",
+      "title": "Preview lines",
+      "description": "How many diff lines a file shows before you press Enter on it (50 to 3000)",
+      "default": 400
+    },
+    "open_at_start": {
+      "type": "boolean",
+      "title": "Open at start",
+      "description": "Open the pane when a session starts",
+      "default": true
+    },
+    "follow_edits": {
+      "type": "boolean",
+      "title": "Follow edits across worktrees",
+      "description": "Switch the pane to another worktree when Claude edits a file there",
+      "default": true
+    },
+    "base": {
+      "type": "string",
+      "title": "Compare with",
+      "description": "auto shows uncommitted changes, or the whole branch when there are none; head always shows uncommitted changes; default always shows the whole branch",
+      "options": [
+        "auto",
+        "head",
+        "default"
+      ],
+      "default": "auto"
+    },
+    "list_ends": {
+      "type": "string",
+      "title": "Arrows at the ends of the file list",
+      "description": "wrap goes from the last file to the first and back; stop stays on the end file; leave moves on to the search box or the code",
+      "options": [
+        "wrap",
+        "stop",
+        "leave"
+      ],
+      "default": "wrap"
+    }
+  }
+}

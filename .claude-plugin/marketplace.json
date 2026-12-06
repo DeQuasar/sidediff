@@ -1,0 +1,5 @@
+{
+  "name": "sidediff",
+  "owner": { "name": "DeQuasar" },
+  "plugins": [{ "name": "changes", "source": "./" }]
+}

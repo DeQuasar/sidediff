@@ -1,0 +1,330 @@
+import type { On } from 'claude-code'
+import { expect, test } from 'claude-code/testing'
+
+const HOME = '/repo'
+const OTHER = '/repo/.claude/worktrees/x'
+
+const PANE = {
+  plugin: 'changes',
+  component: 'Pane',
+  requestId: 'changes',
+  surface: 'terminal',
+  props: {
+    title: 'Changes',
+    isFocused: true,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 30 },
+    view: {},
+  },
+} as const
+
+type Diffed = { path: string; base: string; paths?: readonly string[]; isStatOnly?: boolean }
+
+const file = (path: string, isStatOnly: boolean | undefined) => ({
+  path,
+  added: 1,
+  removed: 0,
+  isUntracked: false,
+  isBinary: false,
+  renamedFrom: null,
+  ...(isStatOnly ? {} : { patch: `@@ -1,1 +1,2 @@\n line\n+new in ${path}` }),
+})
+
+function engine(on: On, isRefusingOther = false) {
+  const diffs: Diffed[] = []
+  const detected: string[] = []
+  const listed: Record<string, string[]> = {
+    [HOME]: ['a.ts', 'b.ts', 'c.ts'],
+    [OTHER]: ['x.ts'],
+  }
+  on('command.register', () => ({ value: { command: 'changes' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__changes__show_code' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({
+    value: [{ id: 'changes', title: 'Changes', isShown: true, isFocused: true, isPlaced: true }],
+  }))
+  on('ui.scroll', () => ({}))
+  on('ui.focus', () => ({}))
+  on('ui.log', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.cwd', () => ({ value: HOME }))
+  on('tool.call', () => ({ result: {} }))
+  on('process.run', (_, e) => {
+    const said = (stdout: string, exitCode = 0) => ({
+      value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+    })
+    if (!isRefusingOther || e.init?.cwd !== OTHER || e.argv[0] !== 'git') return said('', 1)
+    if (e.argv.includes('--numstat')) return said('1\t0\tx.ts\n')
+    if (e.argv.includes('ls-files')) return said('')
+    if (e.argv.includes('diff'))
+      return said('diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,1 +1,2 @@\n line\n+from git\n')
+
+    return said('', 1)
+  })
+  on('vcs.detect', (_, e) => {
+    detected.push(e.path)
+    const root = e.path.startsWith(OTHER) ? OTHER : HOME
+
+    return {
+      vcs: 'git',
+      root,
+      mainRoot: HOME,
+      revision: null,
+      branch: root === OTHER ? 'feat/x' : 'main',
+      defaultBranch: 'main',
+      remote: null,
+    }
+  })
+  on('vcs.list', () => [
+    { path: HOME, vcs: 'git', branch: 'main' },
+    { path: OTHER, vcs: 'git', branch: 'feat/x' },
+  ])
+  on('vcs.diff', (_, e) => {
+    diffs.push({ path: e.path, base: e.base, paths: e.paths, isStatOnly: e.isStatOnly })
+    if (isRefusingOther && e.path === OTHER)
+      return { unknown: "this repository's layout, settings or git was refused" }
+    if (e.base !== 'head') return { base: 'main', files: [] }
+    const names = (listed[e.path] ?? []).filter(
+      name => e.paths === undefined || e.paths.includes(name),
+    )
+
+    return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
+  })
+
+  return { diffs, detected, listed }
+}
+
+const settle = async () => {
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
+}
+
+test('the session folder is detected by its absolute path and its files listed', async ($, on) => {
+  const seen = engine(on)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+
+  expect(seen.detected.every(path => path.startsWith('/'))).toBe(true)
+  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+  expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/c\.ts/)
+  await ui.unmount()
+})
+
+test('a second visit to a file asks for no diff', async ($, on) => {
+  const seen = engine(on)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'file1' })
+  await settle()
+  const before = seen.diffs.length
+  await ui.press({ key: 'file0' })
+  await ui.press({ key: 'file1' })
+  await settle()
+
+  expect(seen.diffs.length).toBe(before)
+  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/▸/)
+  await ui.unmount()
+})
+
+test('a worktree this session has not edited stays out of the dropdown', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+
+  expect(await ui.find({ type: 'Button', key: 'copy' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('an edit in another worktree switches the pane to it', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  await $.tool.call({ tool: 'Edit', file_path: `${OTHER}/x.ts`, old_string: 'a', new_string: 'b' })
+  let ui = await $.ui.mount(PANE)
+  for (let turn = 0; turn < 20; turn += 1) {
+    if (/x\.ts/.test((await ui.find({ type: 'Button', key: 'file0' }))?.text ?? '')) break
+    await ui.unmount()
+    await settle()
+    ui = await $.ui.mount(PANE)
+  }
+
+  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
+  expect(await ui.find({ type: 'Button', key: 'copy' })).toBeDefined()
+  await ui.unmount()
+})
+
+type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[0]
+
+async function inOther($: Kit) {
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  await $.tool.call({ tool: 'Edit', file_path: `${OTHER}/x.ts`, old_string: 'a', new_string: 'b' })
+  let ui = await $.ui.mount(PANE)
+  for (let turn = 0; turn < 20; turn += 1) {
+    if (/x\.ts/.test((await ui.find({ type: 'Button', key: 'file0' }))?.text ?? '')) break
+    await ui.unmount()
+    await settle()
+    ui = await $.ui.mount(PANE)
+  }
+  await ui.unmount()
+}
+
+async function redrawn($: Kit) {
+  await settle()
+
+  return $.ui.mount(PANE)
+}
+
+test('pressing the branch opens the worktree list and pressing it again closes it', async ($, on) => {
+  engine(on)
+  await inOther($)
+  let ui = await redrawn($)
+
+  expect(await ui.find({ type: 'Button', key: 'copy1' })).toBeUndefined()
+  await ui.press({ key: 'copy' })
+  await ui.unmount()
+  ui = await redrawn($)
+  expect((await ui.find({ type: 'Button', key: 'copy0' }))?.text).toMatch(/main/)
+  expect((await ui.find({ type: 'Button', key: 'copy1' }))?.text).toMatch(/feat\/x/)
+  await ui.press({ key: 'copy' })
+  await ui.unmount()
+  ui = await redrawn($)
+  expect(await ui.find({ type: 'Button', key: 'copy1' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('picking a worktree in the list shows its files and closes the list', async ($, on) => {
+  engine(on)
+  await inOther($)
+  let ui = await redrawn($)
+  await ui.press({ key: 'copy' })
+  await ui.unmount()
+  ui = await redrawn($)
+  await ui.press({ key: 'copy0' })
+  await ui.unmount()
+  ui = await redrawn($)
+
+  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+  expect(await ui.find({ type: 'Button', key: 'copy0' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('pressing a file closes an open worktree list', async ($, on) => {
+  engine(on)
+  await inOther($)
+  let ui = await redrawn($)
+  await ui.press({ key: 'copy' })
+  await ui.unmount()
+  ui = await redrawn($)
+  await ui.press({ key: 'file0' })
+  await ui.unmount()
+  ui = await redrawn($)
+
+  expect(await ui.find({ type: 'Button', key: 'copy0' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a worktree the engine will not diff is read with git', async ($, on) => {
+  engine(on, true)
+  await inOther($)
+  const ui = await redrawn($)
+
+  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
+  expect(await ui.find({ text: /from git/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('state an earlier version stored is declined', async ($, on) => {
+  engine(on)
+  on('state.get', () => ({
+    value: { value: { selected: 'old.ts', note: 'stale' }, version: 1 },
+  }))
+  const ui = await $.ui.mount(PANE)
+
+  expect(await ui.find({ type: 'Text', text: /stale/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a wheel tick over the list scrolls the list, not the diff', async ($, on) => {
+  const seen = engine(on)
+  seen.listed[HOME] = Array.from({ length: 20 }, (_, index) => `f${index}.ts`)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+  await $.ui.scroll({
+    component: 'Pane',
+    requestId: 'changes',
+    offset: 3,
+    by: 3,
+    bodyRows: 30,
+    contentRows: 60,
+    origin: { kind: 'person' },
+    pointer: { column: 4, row: 8 },
+  })
+  await settle()
+
+  expect(await ui.find({ type: 'Button', key: 'file0' })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'file3' })).toBeDefined()
+  await ui.unmount()
+})
+
+test(
+  'another mod filters the list, badges files and adds an action',
+  {
+    plugins: [
+      {
+        name: 'extender',
+        register(on) {
+          on('changes.list', async (_, e, next) =>
+            next({
+              ...e,
+              files: e.files
+                .filter(one => one.path !== 'b.ts')
+                .map(one => ({ ...one, badge: 'ok' })),
+            }),
+          )
+          on('changes.actions', async (_, e, next) => {
+            const beneath = await next(e)
+
+            return 'value' in beneath && beneath.value
+              ? { value: [...beneath.value, { id: 'tests', label: 'Run tests' }] }
+              : beneath
+          })
+          on('changes.act', async ($, e, next) => {
+            if (e.id !== 'tests') return next(e)
+            await $.ui.toast(`acted ${e.id} on ${e.selected}`)
+
+            return { value: { isHandled: true } }
+          })
+        },
+      },
+    ],
+  },
+  async ($, on) => {
+    engine(on)
+    const toasts: string[] = []
+    on('ui.toast', (_, e) => {
+      toasts.push(e.text)
+
+      return { value: undefined }
+    })
+    await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+    await settle()
+    let ui = await $.ui.mount(PANE)
+    for (let turn = 0; turn < 20; turn += 1) {
+      if (await ui.find({ type: 'Button', key: 'act:tests' })) break
+      await ui.unmount()
+      await settle()
+      ui = await $.ui.mount(PANE)
+    }
+
+    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/c\.ts.*ok/)
+    expect(await ui.find({ type: 'Button', key: 'file2' })).toBeUndefined()
+    await ui.press({ key: 'act:tests' })
+    expect(toasts).toEqual(['acted tests on a.ts'])
+    await ui.unmount()
+  },
+)
