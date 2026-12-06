@@ -146,23 +146,16 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
     .split('\0')
     .filter(Boolean)
     .slice(0, 200)
-  for (let at = 0; at < loose.length; at += READS)
-    files.push(
-      ...(await Promise.all(
-        loose.slice(at, at + READS).map(async path => {
-          const text = await readPlain($, `${cwd}/${path}`, COUNTED_BYTES)
-
-          return {
-            path,
-            added: text === null ? 0 : text.replace(/\n$/, '').split('\n').length,
-            removed: 0,
-            isUntracked: true,
-            isBinary: false,
-            renamedFrom: null,
-          }
-        }),
-      )),
-    )
+  files.push(
+    ...loose.map(path => ({
+      path,
+      added: 0,
+      removed: 0,
+      isUntracked: true,
+      isBinary: false,
+      renamedFrom: null,
+    })),
+  )
   files.sort((a, b) => a.path.localeCompare(b.path))
   if (ask.isStatOnly) return { base: label, files }
   const text = await git($, cwd, ['diff', ...PLAIN, from, ...only])
@@ -178,7 +171,33 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
   }
 }
 
+async function counted(
+  $: EngineInterface,
+  cwd: string,
+  result: VcsDiffResult,
+): Promise<VcsDiffResult> {
+  if (!result.files) return result
+  const files = [...result.files]
+  const loose = files
+    .map((file, index) => ({ file, index }))
+    .filter(({ file }) => file.isUntracked && !file.isBinary && file.added === 0)
+  for (let at = 0; at < loose.length; at += READS)
+    await Promise.all(
+      loose.slice(at, at + READS).map(async ({ file, index }) => {
+        const text = await readPlain($, `${cwd}/${file.path}`, COUNTED_BYTES)
+        if (text !== null && text !== '')
+          files[index] = { ...file, added: text.replace(/\n$/, '').split('\n').length }
+      }),
+    )
+
+  return { ...result, files }
+}
+
 export async function diffOf($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
+  return counted($, ask.path, await diffOfAny($, ask))
+}
+
+async function diffOfAny($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
   if (!refused.has(ask.path)) {
     const core = await $.vcs
       .diff(ask)

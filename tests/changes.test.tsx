@@ -23,9 +23,9 @@ type Diffed = { path: string; base: string; paths?: readonly string[]; isStatOnl
 
 const file = (path: string, isStatOnly: boolean | undefined) => ({
   path,
-  added: 1,
+  added: path.startsWith('new') ? 0 : 1,
   removed: 0,
-  isUntracked: false,
+  isUntracked: path.startsWith('new'),
   isBinary: false,
   renamedFrom: null,
   ...(isStatOnly ? {} : { patch: `@@ -1,1 +1,2 @@\n line\n+new in ${path}` }),
@@ -175,6 +175,17 @@ test('in a long list one diff fetches the files around the one pressed', async (
   expect(fetched).not.toContain('f04.ts')
   expect(fetched).not.toContain('f05.ts')
   expect((await ui.find({ type: 'Button', key: 'file5' }))?.text).toMatch(/▸/)
+  await ui.unmount()
+})
+
+test('an untracked file the engine counts as empty shows its line count', async ($, on) => {
+  const seen = engine(on)
+  seen.listed[HOME] = ['a.ts', 'new.ts']
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+
+  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/\+2 -0/)
   await ui.unmount()
 })
 
