@@ -95,6 +95,9 @@ check 'Escape hands the keyboard back to the prompt' eval 'screen | grep -q "❯
 git -C "$WORK/repo" switch -q -c feat/outside
 await 'feat/outside ▾' 40
 check 'a branch switched outside Claude shows without a prompt' has 2 'feat/outside ▾'
+git -C "$WORK/repo" -c user.name=smoke -c user.email=smoke@example.com commit -qam outside
+await 'whole branch' 40
+check 'a commit made outside Claude shows without a prompt' has 3 'whole branch'
 click 4 2; click 5 4; sleep 2
 check 'the pane is on the other worktree again' has 2 'feat/x ▾'
 git -C "$WORK/repo" worktree remove --force wt/x

@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, VcsDiffResult } from 'claude-code'
+import type { EngineInterface, Timer } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../types'
 import { loadActions, loadBranch, syncBranch } from './branch'
@@ -23,8 +23,8 @@ let isStale = false
 let touchedPath: string | undefined
 let asked = 0
 let lastHome: string | undefined
-let isWatching = false
-let seen = ''
+let watching: Timer | undefined
+let seen: { cwd: string; root: string; head: string } | undefined
 
 export function touch(path: string): void {
   touchedPath = path
@@ -222,7 +222,7 @@ async function loadOne(
     vcs: copy.vcs,
     base: 'head',
     paths: [rel],
-  }).catch((error: unknown): VcsDiffResult => ({ unknown: String(error) }))
+  })
   const hit = one.files?.find(f => f.path === rel)
   if (!(await isShownStill())) return true
   if (one.files && (hit || now.selected !== rel)) {
@@ -291,7 +291,7 @@ async function loadAll(
     vcs: copy.vcs,
     base,
     isStatOnly: true,
-  }).catch((error: unknown): VcsDiffResult => ({ unknown: String(error) }))
+  })
   if (settings.base === 'auto' && diff.files?.length === 0) {
     const branch = await diffOf($, {
       path: copy.root,
@@ -361,15 +361,24 @@ async function load($: EngineInterface, why: string): Promise<void> {
   const t0 = Date.now()
   let now = await read($, view)
   if (now.copy !== null && !(await isAlive($, now.copy.root))) {
-    untouch(now.copy.root)
+    const dead = now.copy.root
+    untouch(dead)
     forget()
-    await update($, view, v => ({ ...v, copy: null, isCopyPinned: false }))
+    dropCache()
+    await update($, view, v => ({
+      ...v,
+      copy: null,
+      isCopyPinned: false,
+      selected: null,
+      copies: v.copies.filter(row => row.path !== dead),
+    }))
     now = await read($, view)
   }
-  const home = now.isCopyPinned && now.copy ? null : await sessionCopy($)
+  const session = await sessionCopy($)
   const hasMoved =
-    home !== null && lastHome !== undefined && home.root !== lastHome
-  if (home !== null) lastHome = home.root
+    session !== null && lastHome !== undefined && session.root !== lastHome
+  if (session !== null) lastHome = session.root
+  const home = now.isCopyPinned && now.copy ? null : session
   let copy = now.copy
   if (
     !copy ||
@@ -386,6 +395,8 @@ async function load($: EngineInterface, why: string): Promise<void> {
       ...v,
       note: 'This folder is not in a repository.',
       branch: '',
+      copies: [],
+      selected: null,
       pr: null,
       patch: '',
       patchPath: null,
@@ -421,23 +432,30 @@ async function poll($: EngineInterface): Promise<void> {
   if (isBusy || !(await isOpen($))) return
   const v = await read($, view)
   if (v.isDemo) return
+  const root = v.copy?.root ?? ''
   const head =
-    v.copy === null
-      ? null
-      : await git($, v.copy.root, ['rev-parse', '--abbrev-ref', 'HEAD', 'HEAD']).catch(() => null)
-  const mark = `${await $.session.cwd()}\n${v.copy?.root ?? ''}\n${head ?? ''}`
-  const isChanged = seen !== '' && mark !== seen
-  seen = mark
-  if (isChanged) await refresh($, false, 'watch')
+    root === ''
+      ? ''
+      : ((await git($, root, ['rev-parse', 'HEAD', '--abbrev-ref', 'HEAD']).catch(() => null)) ?? '')
+  const cwd = await $.session.cwd()
+  const before = seen
+  seen = { cwd, root, head }
+  if (before === undefined) return
+  const isOutside = before.root === root ? before.head !== head : head === ''
+  if (before.cwd !== cwd || isOutside) await refresh($, false, 'watch')
 }
 
-function watch($: EngineInterface): void {
-  if (isWatching || settings.watchSeconds <= 0) return
-  isWatching = true
+export function watch($: EngineInterface, isRestart = false): void {
+  if (watching !== undefined && !isRestart) return
+  watching?.cancel()
+  watching = undefined
+  seen = undefined
+  if (settings.watchSeconds <= 0) return
   try {
-    $.clock.every(settings.watchSeconds * 1000, () => void poll($).catch(() => undefined))
+    watching = $.clock.every(settings.watchSeconds * 1000, () => void poll($).catch(() => undefined))
+    void poll($).catch(() => undefined)
   } catch {
-    isWatching = false
+    watching = undefined
   }
 }
 

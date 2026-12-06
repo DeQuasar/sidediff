@@ -180,7 +180,9 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
 
 export async function diffOf($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
   if (!refused.has(ask.path)) {
-    const core = await $.vcs.diff(ask)
+    const core = await $.vcs
+      .diff(ask)
+      .catch((error: unknown): VcsDiffResult => ({ unknown: String(error) }))
     if (core.files || ask.vcs !== 'git') return core
     const isRefused = /layout, settings or git was refused/.test(core.unknown ?? '')
     const home = await sessionCopy($)

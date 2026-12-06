@@ -9,7 +9,7 @@ import { DEMO_FILES, DEMO_PATCH } from './demo'
 import { forgetRefusals } from './git'
 import { COPY, COPY_KEY, EDGE_BOTTOM, EDGE_TOP, ROW_KEY, closeCopies, focusOn, hop, nav, nudge } from './keys'
 import { drawPane, list } from './pane'
-import { refresh, show, showSnippet, switchCopy, touch } from './patches'
+import { refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
 import { CODE, INITIAL, PANE, TITLE, settings, visible } from './store'
 
@@ -91,6 +91,7 @@ export const register: Register = (on, options) => {
       },
     })
     if (settings.isOpenAtStart) void $.ui.open({ id: PANE, title: TITLE })
+    watch($, true)
     void refresh($, true, 'start')
     void loadBranch($)
 
@@ -290,7 +291,7 @@ export const register: Register = (on, options) => {
     } else void refresh($, false, tool)
     if (
       typeof input.command === 'string' &&
-      /\bgit\b[^|;&]*\b(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(input.command)
+      /\bgit(\s+-\S+(\s+\S+)?)*\s+(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(input.command)
     )
       void loadBranch($)
 
