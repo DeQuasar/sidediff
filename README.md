@@ -4,7 +4,7 @@ A Claude Code mod that keeps a live diff beside the chat. As Claude edits
 files, the pane lists what changed, shows the diff of the file it just touched,
 and follows it from one worktree to the next.
 
-![The Changes pane beside a Claude Code session: Claude documents a Gleam function that replaces a deleted PHP class, and the pane lists the branch's changed files with that file's diff](docs/screenshot.png)
+![The Changes pane beside a Claude Code session: Claude documents the Gleam port of Laravel's service container, which replaces the deleted Illuminate Container class, and the pane lists the branch's changed files with that file's diff](docs/screenshot.png)
 
 The mod is named `changes`, so its command is `/changes`.
 
