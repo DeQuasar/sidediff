@@ -36,12 +36,14 @@ const entryOf = (f: {
   removed: number
   isUntracked: boolean
   isBinary: boolean
+  isDeleted?: boolean
 }): ChangesFile => ({
   path: f.path,
   added: f.added,
   removed: f.removed,
   isUntracked: f.isUntracked,
   isBinary: f.isBinary,
+  ...(f.isDeleted ? { isDeleted: true } : {}),
 })
 
 async function isOpen($: EngineInterface): Promise<boolean> {

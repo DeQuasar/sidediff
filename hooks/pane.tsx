@@ -56,7 +56,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
     const width = Math.max(20, columns - 2)
     const row = (f: ChangesFile): string => {
       const mark = f.path === v.selected ? '▸' : ' '
-      const kind = f.isUntracked ? 'A' : 'M'
+      const kind = f.isUntracked ? 'A' : f.isDeleted ? 'D' : 'M'
       const badge = f.badge ? `${f.badge.slice(0, 8)} ` : ''
       const counts = `${badge}+${f.added} -${f.removed}`
       const room = Math.max(4, width - counts.length - 5)

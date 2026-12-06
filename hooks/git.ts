@@ -4,6 +4,10 @@ import { sessionCopy } from './copies'
 import { COUNTED_BYTES } from './store'
 
 type Ask = Pick<VcsDiffInput, 'path' | 'vcs' | 'base' | 'paths' | 'isStatOnly'>
+export type Found = VcsDiffFile & { isDeleted?: boolean }
+export type Diffed =
+  | { base: string; files: readonly Found[]; unknown?: undefined }
+  | { unknown: string | null; base?: undefined; files?: undefined }
 
 const SAFE = [
   '-c',
@@ -175,15 +179,28 @@ async function counted(
   $: EngineInterface,
   cwd: string,
   result: VcsDiffResult,
-): Promise<VcsDiffResult> {
+): Promise<Diffed> {
   if (!result.files) return result
-  const files = [...result.files]
-  const loose = files
+  const files: Found[] = [...result.files]
+  const checks = files
     .map((file, index) => ({ file, index }))
-    .filter(({ file }) => file.isUntracked && !file.isBinary && file.added === 0)
-  for (let at = 0; at < loose.length; at += READS)
+    .filter(({ file }) =>
+      file.isUntracked
+        ? !file.isBinary && file.added === 0
+        : file.added === 0 && file.removed > 0,
+    )
+  for (let at = 0; at < checks.length; at += READS)
     await Promise.all(
-      loose.slice(at, at + READS).map(async ({ file, index }) => {
+      checks.slice(at, at + READS).map(async ({ file, index }) => {
+        if (!file.isUntracked) {
+          const isThere = await $.fs.stat(`${cwd}/${file.path}`).then(
+            () => true,
+            () => false,
+          )
+          if (!isThere) files[index] = { ...file, isDeleted: true }
+
+          return
+        }
         const text = await readPlain($, `${cwd}/${file.path}`, COUNTED_BYTES)
         if (text !== null && text !== '')
           files[index] = { ...file, added: text.replace(/\n$/, '').split('\n').length }
@@ -193,7 +210,7 @@ async function counted(
   return { ...result, files }
 }
 
-export async function diffOf($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
+export async function diffOf($: EngineInterface, ask: Ask): Promise<Diffed> {
   return counted($, ask.path, await diffOfAny($, ask))
 }
 

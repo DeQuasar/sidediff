@@ -23,8 +23,8 @@ type Diffed = { path: string; base: string; paths?: readonly string[]; isStatOnl
 
 const file = (path: string, isStatOnly: boolean | undefined) => ({
   path,
-  added: path.startsWith('new') ? 0 : 1,
-  removed: 0,
+  added: /^(new|gone|trim)/.test(path) ? 0 : 1,
+  removed: /^(gone|trim)/.test(path) ? 3 : 0,
   isUntracked: path.startsWith('new'),
   isBinary: false,
   renamedFrom: null,
@@ -78,6 +78,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   })
   on('fs.stat', (_, e) => {
     if ([...gone].some(root => e.path.startsWith(root))) return { deny: 'no such folder' }
+    if (e.path.endsWith('/gone.ts')) return { deny: 'no such file' }
     const kind = /\.\w+$/.test(e.path) ? ('file' as const) : ('dir' as const)
 
     return { value: { kind, size: e.path.endsWith('z.bin') ? 5_000_000 : 3, mtimeMs: 0, isLink: false } }
@@ -186,6 +187,18 @@ test('an untracked file the engine counts as empty shows its line count', async 
   const ui = await $.ui.mount(PANE)
 
   expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/\+2 -0/)
+  await ui.unmount()
+})
+
+test('a deleted file shows D and a file with only removals shows M', async ($, on) => {
+  const seen = engine(on)
+  seen.listed[HOME] = ['a.ts', 'gone.ts', 'trim.ts']
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+
+  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/ D gone\.ts/)
+  expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/ M trim\.ts/)
   await ui.unmount()
 })
 
