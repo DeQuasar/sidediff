@@ -63,13 +63,21 @@ export const register: Register = (on, options) => {
     },
   }))
 
-  on('changes.files', async $ => ({ value: await listing($) }))
+  on('changes.files', async $ => ({ value: await listing($) })).catch(() => ({
+    value: { copy: null, base: 'head' as const, files: [] },
+  }))
 
-  on('changes.selection', async $ => ({ value: await selection($) }))
+  on('changes.selection', async $ => ({ value: await selection($) })).catch(() => ({
+    value: { path: null, isPinned: false },
+  }))
 
-  on('changes.open', async ($, e) => ({ value: await open($, e) }))
+  on('changes.open', async ($, e) => ({ value: await open($, e) })).catch(() => ({
+    value: { isShown: false },
+  }))
 
-  on('changes.refresh', async $ => ({ value: await reload($) }))
+  on('changes.refresh', async $ => ({ value: await reload($) })).catch(() => ({
+    value: { isDone: false },
+  }))
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -171,7 +179,7 @@ export const register: Register = (on, options) => {
     void refresh($, false, 'prompt')
 
     return next(e)
-  })
+  }).catch((_$, e, next) => next(e))
 
   on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.element === EDGE_TOP || e.element === EDGE_BOTTOM) {
@@ -199,7 +207,7 @@ export const register: Register = (on, options) => {
     }
 
     return moved
-  })
+  }).catch((_$, e, next) => next(e))
 
   on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.key === 'escape' && (await read($, view)).isCopyListOpen) {
@@ -240,7 +248,7 @@ export const register: Register = (on, options) => {
 
       return {}
     },
-  )
+  ).catch((_$, e, next) => next(e))
 
   on('tool.run', { tool: TOOL }, async ($, e) => {
     const input = e as unknown as {
@@ -270,7 +278,7 @@ export const register: Register = (on, options) => {
         ? `Shown in the Changes pane: ${input.path}:${input.line}`
         : `Could not read ${input.path}.`,
     }
-  })
+  }).catch(() => ({ result: 'The Changes pane could not show that code.' }))
 
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
@@ -311,7 +319,7 @@ export const register: Register = (on, options) => {
       void loadBranch($)
 
     return ran
-  })
+  }).catch((_$, e, next) => next(e))
 
   drawPane(on)
 }
