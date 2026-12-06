@@ -23,9 +23,9 @@ type Diffed = { path: string; base: string; paths?: readonly string[]; isStatOnl
 
 const file = (path: string, isStatOnly: boolean | undefined) => ({
   path,
-  added: 1,
-  removed: 0,
-  isUntracked: false,
+  added: /^(new|gone|trim)/.test(path) ? 0 : 1,
+  removed: /^(gone|trim)/.test(path) ? 3 : 0,
+  isUntracked: path.startsWith('new'),
   isBinary: false,
   renamedFrom: null,
   ...(isStatOnly ? {} : { patch: `@@ -1,1 +1,2 @@\n line\n+new in ${path}` }),
@@ -78,6 +78,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   })
   on('fs.stat', (_, e) => {
     if ([...gone].some(root => e.path.startsWith(root))) return { deny: 'no such folder' }
+    if (e.path.endsWith('/gone.ts')) return { deny: 'no such file' }
     const kind = /\.\w+$/.test(e.path) ? ('file' as const) : ('dir' as const)
 
     return { value: { kind, size: e.path.endsWith('z.bin') ? 5_000_000 : 3, mtimeMs: 0, isLink: false } }
@@ -150,6 +151,54 @@ test('a second visit to a file asks for no diff', async ($, on) => {
 
   expect(seen.diffs.length).toBe(before)
   expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/▸/)
+  await ui.unmount()
+})
+
+test('in a long list one diff fetches the files around the one pressed', async ($, on) => {
+  const seen = engine(on)
+  seen.listed[HOME] = Array.from({ length: 50 }, (_, index) => `f${String(index).padStart(2, '0')}.ts`)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+  const before = seen.diffs.length
+  await ui.press({ key: 'file3' })
+  await settle()
+  const asked = seen.diffs.slice(before)
+
+  expect(asked.length).toBe(1)
+  expect(asked[0]?.paths).toEqual(['f07.ts', 'f08.ts', 'f09.ts'])
+  const after = seen.diffs.length
+  await ui.press({ key: 'file4' })
+  await ui.press({ key: 'file5' })
+  await settle()
+  const fetched = seen.diffs.slice(after).flatMap(one => one.paths ?? [])
+
+  expect(fetched).not.toContain('f04.ts')
+  expect(fetched).not.toContain('f05.ts')
+  expect((await ui.find({ type: 'Button', key: 'file5' }))?.text).toMatch(/▸/)
+  await ui.unmount()
+})
+
+test('an untracked file the engine counts as empty shows its line count', async ($, on) => {
+  const seen = engine(on)
+  seen.listed[HOME] = ['a.ts', 'new.ts']
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+
+  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/\+2 -0/)
+  await ui.unmount()
+})
+
+test('a deleted file shows D and a file with only removals shows M', async ($, on) => {
+  const seen = engine(on)
+  seen.listed[HOME] = ['a.ts', 'gone.ts', 'trim.ts']
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+
+  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/ D gone\.ts/)
+  expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/ M trim\.ts/)
   await ui.unmount()
 })
 
