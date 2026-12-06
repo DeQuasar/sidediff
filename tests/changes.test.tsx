@@ -56,13 +56,17 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     })
     if (!isRefusingOther || e.init?.cwd !== OTHER || e.argv[0] !== 'git') return said('', 1)
     if (e.argv.includes('config')) return hasFilters ? said('filter.x.clean sh\n') : said('', 1)
-    if (e.argv.includes('--numstat')) return said('1\t0\tx.ts\n')
-    if (e.argv.includes('ls-files')) return said('')
+    if (e.argv.includes('--numstat')) return said('1\t0\tx.ts\0')
+    if (e.argv.includes('ls-files')) return said('y.ts\0z.bin\0')
     if (e.argv.includes('diff'))
       return said('diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,1 +1,2 @@\n line\n+from git\n')
 
     return said('', 1)
   })
+  on('fs.stat', (_, e) => ({
+    value: { kind: 'file', size: e.path.endsWith('z.bin') ? 5_000_000 : 3, mtimeMs: 0, isLink: false },
+  }))
+  on('fs.read', () => ({ value: 'a\nb\n' }))
   on('vcs.detect', (_, e) => {
     detected.push(e.path)
     const root = e.path.startsWith(OTHER) ? OTHER : HOME
@@ -234,6 +238,8 @@ test('a worktree the engine will not diff is read with git', async ($, on) => {
   const ui = await redrawn($)
 
   expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
+  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/A y\.ts +\+2 -0/)
+  expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/A z\.bin +\+0 -0/)
   expect(await ui.find({ text: /from git/ })).toBeDefined()
   await ui.unmount()
 })

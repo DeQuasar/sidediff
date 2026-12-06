@@ -12,6 +12,7 @@ import {
   markTouched,
 } from './copies'
 import { DEMO_FILES, DEMO_PATCH } from './demo'
+import { forgetRefusals } from './git'
 import {
   loadActions,
   loadBranch,
@@ -26,7 +27,9 @@ import {
   verbose,
   visible,
 } from './patches'
-import { CODE, HUNK, INITIAL, MATCH_ROWS, OVERSCAN, PANE, TITLE, settings, windowTop } from './store'
+import { sliceCode, sliceDiff, windowOf } from './slice'
+import type { Pick } from './slice'
+import { CODE, HUNK, INITIAL, MATCH_ROWS, PANE, TITLE, settings, windowTop } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-2',
@@ -38,6 +41,7 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
 const TOOL = 'mcp__changes__show_code'
 const COPY = 'copy'
 const COPY_KEY = /^copy\d*$/
+const ROW_KEY = /^(file|hit)\d+$/
 const LIST = 'list'
 const EDGE_TOP = 'edgeTop'
 const EDGE_BOTTOM = 'edgeBottom'
@@ -94,93 +98,13 @@ function drawReport(): string {
   ].join('\n')
 }
 
-function windowOf(offset: number, rows: number, total: number): [number, number] {
-  const stride = OVERSCAN / 2
-  const start = Math.max(
-    0,
-    Math.floor((offset - OVERSCAN) / stride) * stride,
-  )
+const hasCopyList = (v: ChangesView): boolean =>
+  v.copies.length > 1 && v.copy !== null && !v.isDemo
 
-  return [start, Math.min(total, start + rows + OVERSCAN * 2 + stride)]
-}
-
-type Slice = { source: string; above: number; below: number; tail: string }
-type Pick = (total: number) => [number, number]
-
-function sliceCode(source: string, pick: Pick): Slice {
-  const lines = source.split('\n')
-  const [start, end] = pick(lines.length)
-
-  return {
-    source: lines.slice(start, end).join('\n'),
-    above: start,
-    below: lines.length - end,
-    tail: '',
-  }
-}
-
-function sliceDiff(patch: string, pick: Pick): Slice | null {
-  const all = patch.split('\n')
-  const tail = all[all.length - 1]?.startsWith('… ') ? all.pop() ?? '' : ''
-  if (all[all.length - 1] === '') all.pop()
-  const head = all.findIndex(line => HUNK.test(line))
-  if (head === -1) return null
-  const lines = all.slice(head)
-  const [start, end] = pick(lines.length)
-  const out: string[] = []
-  let oldAt = 0
-  let newAt = 0
-  let context = ''
-  let run: string[] = []
-  let oldFrom = 0
-  let newFrom = 0
-  let oldCount = 0
-  let newCount = 0
-  const flush = () => {
-    if (run.length === 0) return
-    const oldStart = oldCount === 0 ? Math.max(0, oldFrom - 1) : oldFrom
-    const newStart = newCount === 0 ? Math.max(0, newFrom - 1) : newFrom
-    out.push(
-      `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@${context}`,
-      ...run,
-    )
-    run = []
-  }
-  lines.forEach((line, index) => {
-    const head = HUNK.exec(line)
-    if (head) {
-      flush()
-      oldAt = Number(head[1])
-      newAt = Number(head[2])
-      context = head[3] ?? ''
-
-      return
-    }
-    const mark = line[0]
-    const isOld = mark === ' ' || mark === '-' || line === ''
-    const isNew = mark === ' ' || mark === '+' || line === ''
-    if (index >= start && index < end) {
-      if (run.length === 0) {
-        oldFrom = oldAt
-        newFrom = newAt
-        oldCount = 0
-        newCount = 0
-      }
-      run.push(line === '' ? ' ' : line)
-      if (isOld) oldCount += 1
-      if (isNew) newCount += 1
-    }
-    if (isOld) oldAt += 1
-    if (isNew) newAt += 1
-  })
-  flush()
-
-  return {
-    source: out.join('\n'),
-    above: start,
-    below: lines.length - end,
-    tail,
-  }
+async function take($: EngineInterface, key: string): Promise<void> {
+  await closeCopies($)
+  await $.ui.open({ id: PANE, title: TITLE, focus: true })
+  void focusOn($, key)
 }
 
 async function focusOn($: EngineInterface, key: string): Promise<void> {
@@ -192,7 +116,7 @@ async function step($: EngineInterface, by: number): Promise<void> {
   const v = await read($, view)
   const shown = visible(await read($, files), v)
   const keys = [
-    ...(v.copies.length > 1 && v.copy !== null && !v.isDemo ? [COPY] : []),
+    ...(hasCopyList(v) ? [COPY] : []),
     'search',
     ...shown.map((_, index) => `file${index}`),
     ...v.matches.slice(0, MATCH_ROWS).map((_, index) => `hit${index}`),
@@ -250,14 +174,14 @@ async function hop($: EngineInterface, by: number): Promise<void> {
   const hasList = visible(await read($, files), v).length + v.matches.length > 0
   const hasCode = v.patchPath !== null || (v.snippet !== null && !v.isFollowing)
   const stops = [
-    ...(v.copies.length > 1 && v.copy !== null && !v.isDemo ? [COPY] : []),
+    ...(hasCopyList(v) ? [COPY] : []),
     'search',
     ...(hasList ? [LIST] : []),
     ...(hasCode ? [CODE] : []),
   ]
   const here = COPY_KEY.test(focused ?? '')
     ? COPY
-    : /^(file|hit)\d+$/.test(focused ?? '')
+    : ROW_KEY.test(focused ?? '')
       ? LIST
       : focused ?? ''
   const at = stops.indexOf(here)
@@ -432,6 +356,7 @@ export const register: Register = (on, options) => {
       }
     }
     forget()
+    forgetRefusals()
     await update($, view, v => (v.isDemo ? { ...v, isDemo: false } : v))
     await $.ui.open({ id: PANE, title: TITLE, focus: true })
     void $.ui.focus({ requestId: PANE, key: 'search' })
@@ -454,7 +379,7 @@ export const register: Register = (on, options) => {
 
   on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.element === EDGE_TOP || e.element === EDGE_BOTTOM) {
-      const isInList = /^(file|hit)\d+$/.test(focused ?? '')
+      const isInList = ROW_KEY.test(focused ?? '')
       if (isInList) nudge($, e.element === EDGE_BOTTOM ? 1 : -1)
       else nudge($, 0)
 
@@ -597,7 +522,7 @@ export const register: Register = (on, options) => {
     const hasHint = shown.length > 1 && !e.props.isFocused
     listTotal = shown.length
     const hasEdges = settings.listEnds !== 'leave' && shown.length + v.matches.length > 0
-    const hasCopies = v.copies.length > 1 && v.copy !== null && !v.isDemo
+    const hasCopies = hasCopyList(v)
     const isPicking = hasCopies && v.isCopyListOpen
     listFrom =
       6 + (isPicking ? v.copies.length : 0) + (isVerbose ? 1 : 0) + (v.actions.length > 0 ? 1 : 0) + (hasHint ? 1 : 0)
@@ -627,9 +552,7 @@ export const register: Register = (on, options) => {
     const added = all.reduce((sum, f) => sum + f.added, 0)
     const removed = all.reduce((sum, f) => sum + f.removed, 0)
     const pick = (path: string, key: string) => async () => {
-      await closeCopies($)
-      await $.ui.open({ id: PANE, title: TITLE, focus: true })
-      void focusOn($, key)
+      await take($, key)
       await show($, path, true)
     }
     const width = Math.max(20, columns - 2)
@@ -773,9 +696,7 @@ export const register: Register = (on, options) => {
             }
             label={`  ${match.path}:${match.line}  ${match.text}`.slice(0, width)}
             onPress={async () => {
-              await closeCopies($)
-              await $.ui.open({ id: PANE, title: TITLE, focus: true })
-              void focusOn($, `hit${index}`)
+              await take($, `hit${index}`)
               await showSnippet($, match)
             }}
           />

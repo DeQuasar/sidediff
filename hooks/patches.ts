@@ -11,8 +11,8 @@ import type {
 } from '../types'
 import { isTouched, loadCopies, sessionCopy } from './copies'
 import { DEMO_PATCHES } from './demo'
-import { GH_ENV, diffOf, git } from './git'
-import { INITIAL, PANE, PINNED_LINES, PREFETCH_FILES, SNIPPET_LINES, clip, same, settings, windowTop } from './store'
+import { GH_ENV, diffOf, git, readPlain } from './git'
+import { INITIAL, NEW_FILE_BYTES, PANE, PINNED_LINES, PREFETCH_FILES, SNIPPET_LINES, clip, same, settings, windowTop } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-2',
@@ -41,9 +41,15 @@ let generation = 0
 let cacheKey = ''
 let isCacheFull = false
 let asked = 0
+const GREP_WAIT_MS = 150
 const cache = new Map<string, string>()
 const runs: Run[] = []
 const shows: { ms: number; isCached: boolean }[] = []
+
+function timed(began: number, isCached: boolean): void {
+  shows.push({ ms: Date.now() - began, isCached })
+  if (shows.length > 200) shows.shift()
+}
 
 export const verbose = (): boolean => isVerbose
 
@@ -141,18 +147,14 @@ async function newFileText(
   root: string,
   path: string,
 ): Promise<string> {
-  try {
-    const lines = (await $.fs.read(`${root}/${path}`)).split('\n')
+  const text = await readPlain($, `${root}/${path}`, NEW_FILE_BYTES)
+  if (text === null) return ''
+  const lines = text.split('\n')
 
-    return clip(
-      [`@@ -0,0 +1,${lines.length} @@`, ...lines.map(line => `+${line}`)].join(
-        '\n',
-      ),
-      PINNED_LINES,
-    )
-  } catch {
-    return ''
-  }
+  return clip(
+    [`@@ -0,0 +1,${lines.length} @@`, ...lines.map(line => `+${line}`)].join('\n'),
+    PINNED_LINES,
+  )
 }
 
 async function patchOf(
@@ -269,8 +271,7 @@ export async function show(
       isFollowing: isPinned ? false : v.isFollowing,
     }))
     if (now.patchPath !== path) void $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined)
-    shows.push({ ms: Date.now() - began, isCached: true })
-    if (shows.length > 200) shows.shift()
+    timed(began, true)
 
     return
   }
@@ -288,8 +289,7 @@ export async function show(
   asked += 1
   const mine = asked
   const patch = clip(await patchOf($, copy, now.base, file), max)
-  shows.push({ ms: Date.now() - began, isCached: false })
-  if (shows.length > 200) shows.shift()
+  timed(began, false)
   if (mine !== asked) return
   await update($, view, v =>
     v.selected === path ? { ...v, patchPath: path, patch } : v,
@@ -387,6 +387,7 @@ export async function search($: EngineInterface, value: string): Promise<void> {
   await update($, view, v =>
     v.query === value && !same(v.hits, hits) ? { ...v, hits } : v,
   )
+  if (needle.length >= 3) await $.clock.sleep(GREP_WAIT_MS)
   if ((await read($, view)).query !== value) return
   const matches = needle.length >= 3 ? await grep($, copy.root, value) : []
   await update($, view, v =>
@@ -601,7 +602,7 @@ async function load($: EngineInterface, why: string): Promise<void> {
       shown.length,
     ),
   }
-  if (!same({ ...now, ...next }, now))
+  if ((Object.keys(next) as (keyof typeof next)[]).some(key => next[key] !== now[key]))
     await update($, view, (v): ChangesView => ({ ...v, ...next }))
   const t4 = Date.now()
   record($, {

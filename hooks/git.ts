@@ -1,6 +1,7 @@
 import type { EngineInterface, VcsDiffFile, VcsDiffInput, VcsDiffResult } from 'claude-code'
 
 import { sessionCopy } from './copies'
+import { COUNTED_BYTES } from './store'
 
 type Ask = Pick<VcsDiffInput, 'path' | 'vcs' | 'base' | 'paths' | 'isStatOnly'>
 
@@ -14,6 +15,13 @@ const SAFE = [
 ]
 const PLAIN = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color']
 const ENV = { GIT_NO_LAZY_FETCH: '1' }
+const FILTERS = 'This checkout sets git filters, so it is not diffed here.'
+const READS = 16
+const refused = new Set<string>()
+
+export function forgetRefusals(): void {
+  refused.clear()
+}
 
 export const GH_ENV = {
   ...ENV,
@@ -51,27 +59,55 @@ async function mainline(
 }
 
 async function hasFilters($: EngineInterface, cwd: string): Promise<boolean> {
-  const ask = async (...args: string[]): Promise<number> =>
-    (
-      await $.process.run(['git', ...SAFE, 'config', ...args], {
-        cwd,
-        env: ENV,
-      })
-    ).exitCode
-  const filters = ['--includes', '--get-regexp', '^filter\\.']
-  if ((await ask('--local', ...filters)) !== 1) return true
-  if ((await ask('--local', '--includes', '--get', 'extensions.worktreeConfig')) === 1)
-    return false
+  const ask = (scope: string, keys: string) =>
+    $.process.run(
+      ['git', ...SAFE, 'config', scope, '--includes', '--name-only', '--get-regexp', keys],
+      { cwd, env: ENV },
+    )
+  const local = await ask('--local', '^(filter\\..*|extensions\\.worktreeconfig)$')
+  if (local.exitCode === 1) return false
+  if (local.exitCode !== 0 || /^filter\./m.test(local.stdout)) return true
 
-  return (await ask('--worktree', ...filters)) !== 1
+  return (await ask('--worktree', '^filter\\.')).exitCode !== 1
 }
 
-function patches(text: string): Map<string, string> {
+export async function readPlain(
+  $: EngineInterface,
+  path: string,
+  max: number,
+): Promise<string | null> {
+  try {
+    const at = await $.fs.stat(path)
+    if (at.kind !== 'file' || at.isLink || at.size > max) return null
+
+    return await $.fs.read(path)
+  } catch {
+    return null
+  }
+}
+
+const ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', f: '\f', v: '\v' }
+
+function named(line: string | undefined): string | undefined {
+  if (line === undefined) return undefined
+  const quoted = /^"[ab]\/(.*)"$/.exec(line)?.[1]
+  if (quoted !== undefined)
+    return quoted.replace(/\\([0-7]{3}|.)/g, (_, code: string) =>
+      code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : (ESCAPES[code] ?? code),
+    )
+
+  return /^[ab]\/(.*?)\t?$/.exec(line)?.[1]
+}
+
+export function patches(text: string): Map<string, string> {
   const out = new Map<string, string>()
   for (const part of text.split(/^diff --git /m).slice(1)) {
-    const path = /^\+\+\+ b\/(.*)$/m.exec(part)?.[1] ?? /^--- a\/(.*)$/m.exec(part)?.[1]
     const at = part.search(/^@@ /m)
-    if (path !== undefined && at !== -1) out.set(path, part.slice(at).trimEnd())
+    if (at === -1) continue
+    const head = part.slice(0, at)
+    const path =
+      named(/^\+\+\+ (.*)$/m.exec(head)?.[1]) ?? named(/^--- (.*)$/m.exec(head)?.[1])
+    if (path !== undefined) out.set(path, part.slice(at).trimEnd())
   }
 
   return out
@@ -88,10 +124,10 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
     label = found.label
   }
   const only = ask.paths && ask.paths.length > 0 ? ['--', ...ask.paths] : []
-  const stat = await git($, cwd, ['diff', ...PLAIN, '--numstat', from, ...only])
+  const stat = await git($, cwd, ['diff', ...PLAIN, '--numstat', '-z', from, ...only])
   if (stat === null) return { unknown: 'Git did not answer' }
   const files: VcsDiffFile[] = []
-  for (const line of stat.split('\n')) {
+  for (const line of stat.split('\0')) {
     const [added, removed, ...rest] = line.split('\t')
     const path = rest.join('\t')
     if (added === undefined || removed === undefined || path === '') continue
@@ -104,28 +140,29 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
       renamedFrom: null,
     })
   }
-  const loose = await git($, cwd, [
-    'ls-files',
-    '--others',
-    '--exclude-standard',
-    ...only,
-  ])
-  for (const path of (loose ?? '').split('\n').filter(Boolean).slice(0, 200)) {
-    let added = 0
-    try {
-      added = (await $.fs.read(`${cwd}/${path}`)).replace(/\n$/, '').split('\n').length
-    } catch {
-      added = 0
-    }
-    files.push({
-      path,
-      added,
-      removed: 0,
-      isUntracked: true,
-      isBinary: false,
-      renamedFrom: null,
-    })
-  }
+  const loose = (
+    (await git($, cwd, ['ls-files', '--others', '--exclude-standard', '-z', ...only])) ?? ''
+  )
+    .split('\0')
+    .filter(Boolean)
+    .slice(0, 200)
+  for (let at = 0; at < loose.length; at += READS)
+    files.push(
+      ...(await Promise.all(
+        loose.slice(at, at + READS).map(async path => {
+          const text = await readPlain($, `${cwd}/${path}`, COUNTED_BYTES)
+
+          return {
+            path,
+            added: text === null ? 0 : text.replace(/\n$/, '').split('\n').length,
+            removed: 0,
+            isUntracked: true,
+            isBinary: false,
+            renamedFrom: null,
+          }
+        }),
+      )),
+    )
   files.sort((a, b) => a.path.localeCompare(b.path))
   if (ask.isStatOnly) return { base: label, files }
   const text = await git($, cwd, ['diff', ...PLAIN, from, ...only])
@@ -142,19 +179,27 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
 }
 
 export async function diffOf($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
-  const core = await $.vcs.diff(ask)
-  if (core.files || ask.vcs !== 'git') return core
-  const isRefused = /layout, settings or git was refused/.test(core.unknown ?? '')
-  const home = await sessionCopy($)
-  if (home === null || (!isRefused && home.root === ask.path)) return core
+  if (!refused.has(ask.path)) {
+    const core = await $.vcs.diff(ask)
+    if (core.files || ask.vcs !== 'git') return core
+    const isRefused = /layout, settings or git was refused/.test(core.unknown ?? '')
+    const home = await sessionCopy($)
+    if (home === null || (!isRefused && home.root === ask.path)) return core
+    try {
+      const ours = await $.vcs.list({ path: home.root })
+      if (!ours.some(copy => copy.path === ask.path)) return core
+    } catch {
+      return core
+    }
+    if (isRefused) refused.add(ask.path)
+  }
   try {
-    const ours = await $.vcs.list({ path: home.root })
-    if (!ours.some(copy => copy.path === ask.path)) return core
-    if (await hasFilters($, ask.path))
-      return { unknown: 'This checkout sets git filters, so it is not diffed here.' }
+    if (await hasFilters($, ask.path)) return { unknown: FILTERS }
 
     return await linked($, ask)
   } catch {
-    return core
+    refused.delete(ask.path)
+
+    return { unknown: 'Git did not answer' }
   }
 }
