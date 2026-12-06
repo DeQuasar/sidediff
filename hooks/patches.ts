@@ -3,13 +3,13 @@ import type { EngineInterface, Timer } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../types'
 import { loadActions, loadBranch, syncBranch } from './branch'
-import { cache, dropCache, newFileText, patchOf, prefetch, useCache } from './cache'
+import { cache, dropCache, fetchAround, newFileText, patchNear, patchOf, prefetch, useCache } from './cache'
 import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
 import { diffOf, git } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
-import { INITIAL, PANE, PINNED_LINES, SNIPPET_LINES, clip, same, settings, visible, windowTop } from './store'
+import { INITIAL, PANE, PINNED_LINES, PREFETCH_FILES, SNIPPET_LINES, clip, same, settings, visible, windowTop } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-2',
@@ -91,6 +91,8 @@ export async function show(
     }))
     if (now.patchPath !== path) void $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined)
     timed(began, true)
+    if (!now.isDemo && shown.length > PREFETCH_FILES && now.copy)
+      void fetchAround($, now.copy, now.base, shown, path)
 
     return
   }
@@ -107,7 +109,7 @@ export async function show(
   if (!copy || !file) return
   asked += 1
   const mine = asked
-  const patch = clip(await patchOf($, copy, now.base, file), max)
+  const patch = clip(await patchNear($, copy, now.base, shown, file), max)
   timed(began, false)
   if (mine !== asked) return
   await update($, view, v =>

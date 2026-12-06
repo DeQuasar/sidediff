@@ -153,6 +153,31 @@ test('a second visit to a file asks for no diff', async ($, on) => {
   await ui.unmount()
 })
 
+test('in a long list one diff fetches the files around the one pressed', async ($, on) => {
+  const seen = engine(on)
+  seen.listed[HOME] = Array.from({ length: 50 }, (_, index) => `f${String(index).padStart(2, '0')}.ts`)
+  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount(PANE)
+  const before = seen.diffs.length
+  await ui.press({ key: 'file3' })
+  await settle()
+  const asked = seen.diffs.slice(before)
+
+  expect(asked.length).toBe(1)
+  expect(asked[0]?.paths).toEqual(['f07.ts', 'f08.ts', 'f09.ts'])
+  const after = seen.diffs.length
+  await ui.press({ key: 'file4' })
+  await ui.press({ key: 'file5' })
+  await settle()
+  const fetched = seen.diffs.slice(after).flatMap(one => one.paths ?? [])
+
+  expect(fetched).not.toContain('f04.ts')
+  expect(fetched).not.toContain('f05.ts')
+  expect((await ui.find({ type: 'Button', key: 'file5' }))?.text).toMatch(/▸/)
+  await ui.unmount()
+})
+
 test('a worktree this session has not edited stays out of the dropdown', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
