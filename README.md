@@ -4,24 +4,7 @@ A Claude Code mod that keeps a live diff beside the chat. As Claude edits
 files, the pane lists what changed, shows the diff of the file it just touched,
 and follows it from one worktree to the next.
 
-```
- main ▾                                                        PR #128
- 12 files · uncommitted +141 -0
-
- ╭─────────────────────────────────────────────────────────────────────╮
- │ Search files and changes                                            │
- ╰─────────────────────────────────────────────────────────────────────╯
-   M src/billing/mailer.ts                                       +14 -3
- ▸ M src/billing/retry.ts                                        +22 -0
-   A src/billing/ledger.ts                                      +120 -0
-   M tests/mailer.test.ts                                        +31 -2
-   ↓ 8 more
- ───────────────────────────────────────────────────────────────────────
- src/billing/retry.ts                                            +22 -0
-  1  export function shouldRetry(attempt: number): boolean {
-  2 +  return attempt < MAX_ATTEMPTS
-  3  }
-```
+![The Changes pane beside a Claude Code session: Claude adds a doc comment to a Rust handler and the pane lists the branch's changed files with that file's diff](docs/screenshot.png)
 
 The mod is named `changes`, so its command is `/changes`.
 
