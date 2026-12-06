@@ -205,6 +205,19 @@ wheel ticks and keys. It needs tmux and sends one Haiku prompt per run.
 To run the mod from a checkout, point `CLAUDE_CODE_PLUGIN_DIRS` at the folder
 or start Claude Code with `claude --plugin-dir <folder>`.
 
+CI runs `claude plugin validate .` and `claude plugin test .` on every pull
+request and push to `main`. The type check needs the types Claude Code writes
+into `.claude-plugin/types/` during an interactive session, so it runs locally
+only.
+
+## Releasing
+
+Run the **Release** workflow from the Actions tab and pick `patch`, `minor` or
+`major`. It runs the checks, raises `version` in `.claude-plugin/plugin.json`,
+commits that to `main`, tags it `changes--v<version>` with `claude plugin tag`
+and publishes a GitHub release with generated notes. Installed copies update
+when the version changes.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

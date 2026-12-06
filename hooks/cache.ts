@@ -2,16 +2,29 @@ import type { EngineInterface } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile } from '../types'
 import { diffOf, readPlain } from './git'
-import { NEW_FILE_BYTES, PINNED_LINES, PREFETCH_AROUND, PREFETCH_FILES, clip } from './store'
+import { CACHED_PATCHES, NEW_FILE_BYTES, PINNED_LINES, PREFETCH_AROUND, PREFETCH_FILES, clip } from './store'
 
 let generation = 0
 let cacheKey = ''
 let isCacheFull = false
 export const cache = new Map<string, string>()
 const inflight = new Map<string, Promise<void>>()
+let failedUntil = 0
+const FAILED_MS = 5000
+
+const keyOf = (copy: ChangesCopy, base: ChangesBase): string => `${copy.root}\n${base}`
+
+export function remember(path: string, patch: string): void {
+  cache.delete(path)
+  cache.set(path, patch)
+  for (const old of cache.keys()) {
+    if (cache.size <= CACHED_PATCHES) break
+    cache.delete(old)
+  }
+}
 
 export function useCache(copy: ChangesCopy, base: ChangesBase): void {
-  const key = `${copy.root}\n${base}`
+  const key = keyOf(copy, base)
   if (key === cacheKey) return
   cache.clear()
   inflight.clear()
@@ -32,9 +45,13 @@ export async function newFileText(
   root: string,
   path: string,
 ): Promise<string> {
-  const text = await readPlain($, `${root}/${path}`, NEW_FILE_BYTES)
-  if (text === null) return ''
-  const lines = text.split('\n')
+  return newFilePatch(await readPlain($, `${root}/${path}`, NEW_FILE_BYTES))
+}
+
+export function newFilePatch(text: string | null): string {
+  if (text === null) return 'Not shown: the file is a link, unreadable or over 2 MB.'
+  if (text === '') return ''
+  const lines = text.replace(/\n$/, '').split('\n')
 
   return clip(
     [`@@ -0,0 +1,${lines.length} @@`, ...lines.map(line => `+${line}`)].join('\n'),
@@ -55,7 +72,7 @@ export async function patchOf(
   const mine = generation
   if (file.isUntracked) {
     const text = await newFileText($, copy.root, file.path)
-    if (mine === generation) cache.set(file.path, text)
+    if (mine === generation) remember(file.path, text)
 
     return text
   }
@@ -66,7 +83,7 @@ export async function patchOf(
     paths: [file.path],
   })
   const patch = one.files?.[0]?.patch ?? ''
-  if (mine === generation) cache.set(file.path, patch)
+  if (mine === generation) remember(file.path, patch)
 
   return patch
 }
@@ -82,7 +99,7 @@ export async function fillCache(
   const full = await diffOf($, { path: copy.root, vcs: copy.vcs, base })
   if (mine !== generation) return
   for (const file of full.files ?? [])
-    if (file.patch) cache.set(file.path, file.patch)
+    if (file.patch) remember(file.path, file.patch)
   isCacheFull = true
 }
 
@@ -108,12 +125,13 @@ export function fetchAround(
   list: readonly ChangesFile[],
   path: string,
 ): Promise<void> {
-  useCache(copy, base)
+  if (keyOf(copy, base) !== cacheKey || Date.now() < failedUntil) return Promise.resolve()
   const at = list.findIndex(f => f.path === path)
+  if (at === -1) return Promise.resolve()
   const near = list
     .slice(Math.max(0, at - PREFETCH_AROUND), at + PREFETCH_AROUND + 1)
     .filter(f => !f.isBinary && !cache.has(f.path) && !inflight.has(f.path))
-  if (at === -1 || near.length === 0) return Promise.resolve()
+  if (near.length === 0) return Promise.resolve()
   const mine = generation
   const tracked = near.filter(f => !f.isUntracked)
   const job = (async () => {
@@ -130,9 +148,9 @@ export function fetchAround(
     if (mine !== generation) return
     if (diff?.files) {
       const found = new Map(diff.files.map(f => [f.path, f.patch ?? '']))
-      for (const f of tracked) cache.set(f.path, found.get(f.path) ?? '')
-    }
-    for (const [name, text] of loose) cache.set(name, text)
+      for (const f of tracked) remember(f.path, found.get(f.path) ?? '')
+    } else if (diff) failedUntil = Date.now() + FAILED_MS
+    for (const [name, text] of loose) remember(name, text)
   })().catch(() => undefined)
   for (const f of near) inflight.set(f.path, job)
   void job.then(() => {

@@ -241,12 +241,15 @@ export const register: Register = (on, options) => {
       end_line?: unknown
       note?: unknown
     }
-    if (typeof input.path !== 'string' || typeof input.line !== 'number')
+    if (typeof input.path !== 'string' || typeof input.line !== 'number' || !Number.isFinite(input.line))
       return { result: 'show_code needs a path and a line.' }
     const shown = await open($, {
       path: input.path,
       line: input.line,
-      endLine: typeof input.end_line === 'number' ? input.end_line : undefined,
+      endLine:
+        typeof input.end_line === 'number' && Number.isFinite(input.end_line)
+          ? input.end_line
+          : undefined,
       note: typeof input.note === 'string' ? input.note : undefined,
     })
 
@@ -261,13 +264,12 @@ export const register: Register = (on, options) => {
     const ran = await next(e)
     if (!WATCHED.has(String(e.tool))) return ran
     if ((ran as { isReadOnly?: boolean }).isReadOnly === true) return ran
-    const input = e as { file_path?: unknown; command?: unknown }
+    const input = e as { file_path?: unknown; notebook_path?: unknown; command?: unknown }
     const tool = String(e.tool)
-    if (typeof input.file_path === 'string') {
+    const named = input.file_path ?? input.notebook_path
+    if (typeof named === 'string') {
       const cwd = await $.session.cwd()
-      const path = input.file_path.startsWith('/')
-        ? input.file_path
-        : `${cwd}/${input.file_path}`
+      const path = named.startsWith('/') ? named : `${cwd}/${named}`
       void (async () => {
         const copy = await copyOfFile($, path)
         const v = await read($, view)
@@ -291,7 +293,7 @@ export const register: Register = (on, options) => {
     } else void refresh($, false, tool)
     if (
       typeof input.command === 'string' &&
-      /\bgit(\s+-\S+(\s+\S+)?)*\s+(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(input.command)
+      /\bgit\b[^|;&\n]*?\s(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(input.command)
     )
       void loadBranch($)
 
