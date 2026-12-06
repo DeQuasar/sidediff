@@ -186,6 +186,7 @@ export const register: Register = (on, options) => {
     nav.focused = e.element
     const v = await read($, view)
     if (v.isCopyListOpen && !COPY_KEY.test(e.element ?? '')) await closeCopies($)
+    if (e.element === nav.stepping) return moved
     const fileAt = /^file(\d+)$/.exec(e.element ?? '')?.[1]
     const hitAt = /^hit(\d+)$/.exec(e.element ?? '')?.[1]
     if (fileAt !== undefined) {
