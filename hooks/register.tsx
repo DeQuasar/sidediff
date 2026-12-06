@@ -149,7 +149,6 @@ export const register: Register = (on, options) => {
           isFollowing: false,
           query: '',
           hits: null,
-          pr: { number: 2891, url: 'https://github.com/example/app/pull/2891' },
           note: null,
           isDemo: true,
         }),
@@ -312,7 +311,7 @@ export const register: Register = (on, options) => {
     } else void refresh($, false, tool)
     if (
       typeof input.command === 'string' &&
-      /\bgit\b[^|;&\n]*?\s(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(
+      /\bgit\b[^|;&\n]*?\s(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b/.test(
         input.command,
       )
     )

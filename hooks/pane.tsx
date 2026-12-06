@@ -21,7 +21,7 @@ export const list = { from: 0, to: 0, total: 0 }
 
 export function drawPane(on: Parameters<Register>[0]): void {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Input, Code, Link } = $.ui.resolve(e)
+    const { Box, Text, Button, Input, Code } = $.ui.resolve(e)
     const began = Date.now()
     const isVerbose = verbose()
     const [all, v] = await Promise.all([read($, files), read($, view)])
@@ -96,7 +96,6 @@ export function drawPane(on: Parameters<Register>[0]): void {
               {v.branch || 'detached'}
             </Text>
           )}
-          {v.pr && <Link href={v.pr.url} label={`PR #${v.pr.number}`} />}
         </Box>
         {isPicking &&
           v.copies.map((copy, index) => (

@@ -1,7 +1,7 @@
 {
   "name": "changes",
   "version": "0.3.0",
-  "description": "A pane beside the chat that follows the files Claude changes, in whichever worktree it edits: live diff, search, a PR link, and a $.changes API other plugins extend",
+  "description": "A pane beside the chat that follows the files Claude changes, in whichever worktree it edits: live diff, search, and a $.changes API other plugins extend",
   "author": {
     "name": "DeQuasar",
     "url": "https://github.com/DeQuasar"
@@ -17,9 +17,7 @@
     "review"
   ],
   "network": {
-    "hosts": [
-      "api.github.com"
-    ]
+    "hosts": []
   },
   "userConfig": {
     "list_rows": {

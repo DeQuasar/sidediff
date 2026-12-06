@@ -41,7 +41,6 @@ export type ChangesView = {
   hits: string[] | null
   patchPath: string | null
   patch: string
-  pr: { number: number; url: string } | null
   actions: ChangesAction[]
   note: string | null
   isDemo: boolean

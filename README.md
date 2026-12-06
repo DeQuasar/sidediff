@@ -33,7 +33,6 @@ box, then Plugins, Add marketplace with `DeQuasar/sidediff`, then Add plugin.
   lists the worktrees this session has edited.
 - **Searches.** One box filters by file name, searches inside the diffs, and
   finds matches in the rest of the repository.
-- **Links the pull request** of the branch on show, when `gh` finds one.
 - **Works by mouse or keyboard.** Click, scroll, Tab and arrows all do what
   you would expect.
 - **Extends.** Other plugins can filter the list, badge files and add buttons
@@ -82,7 +81,7 @@ commands does not appear.
 
 The pane keeps up with changes it did not cause. When the session moves to
 another worktree the pane goes with it, and when the worktree it shows is
-removed it returns to the session's own. The branch name and pull request are
+removed it returns to the session's own. The branch name is
 checked after every refresh. While the pane is open it also checks every few
 seconds (`watch_seconds`) whether the branch or commit changed outside Claude,
 such as a `git switch` in another terminal.
@@ -168,7 +167,6 @@ line range in the pane while it explains something.
 
 - Claude Code 2.1.275 or later, in a terminal
 - Git
-- `gh`, signed in, for the pull request link (optional)
 
 ## What it reads, stores and sends
 
@@ -183,8 +181,7 @@ line range in the pane while it explains something.
   and lazy fetches switched off.
 - It runs `git branch --show-current` to name the branch and `git grep` for
   the repository search.
-- It runs `gh pr view` to find the pull request. That is its only network
-  call.
+- It makes no network calls.
 - It only watches. It blocks or rewrites no edit, prompt, command or tool
   call.
 - It keeps the file list and what the pane shows in the session's memory,
@@ -200,8 +197,6 @@ line range in the pane while it explains something.
 - A worktree the plugin diffs with `git diff` itself shows a rename as a delete
   plus an add, and lists at most 200 untracked files. A checkout whose own git
   config sets `filter.*` commands is not diffed that way at all.
-- The pull request link needs `gh`, signed in, and a branch `gh` can match to a
-  pull request.
 
 ## Developing
 
