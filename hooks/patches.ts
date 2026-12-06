@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, Timer } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../types'
-import { loadActions, loadBranch } from './branch'
+import { loadActions, loadBranch, syncBranch } from './branch'
 import { cache, dropCache, newFileText, patchOf, prefetch, useCache } from './cache'
-import { isTouched, sessionCopy, shownCopy } from './copies'
+import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
-import { diffOf } from './git'
+import { diffOf, git } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
 import { INITIAL, PANE, PINNED_LINES, SNIPPET_LINES, clip, same, settings, visible, windowTop } from './store'
@@ -22,6 +22,9 @@ let isBusy = false
 let isStale = false
 let touchedPath: string | undefined
 let asked = 0
+let lastHome: string | undefined
+let watching: Timer | undefined
+let seen: { cwd: string; root: string; head: string } | undefined
 
 export function touch(path: string): void {
   touchedPath = path
@@ -194,6 +197,11 @@ async function adopt(
   }))
 }
 
+async function searchAgain($: EngineInterface): Promise<void> {
+  const { query } = await read($, view)
+  if (query.length >= 2) void search($, query)
+}
+
 type Loading = {
   copy: ChangesCopy
   now: ChangesView
@@ -264,7 +272,7 @@ async function loadOne(
       files: list.length,
       lines: isShown && patch !== '' ? patch.split('\n').length : 0,
     })
-    if (now.query.length >= 2) void search($, now.query)
+    await searchAgain($)
 
     return true
   }
@@ -346,20 +354,38 @@ async function loadAll(
     lines: patch === '' ? 0 : patch.split('\n').length,
   })
   prefetch($, copy, base, list, chosen?.path ?? null)
-  if (now.query.length >= 2) void search($, now.query)
+  await searchAgain($)
 }
 
 async function load($: EngineInterface, why: string): Promise<void> {
   const t0 = Date.now()
   let now = await read($, view)
-  const home = now.isCopyPinned && now.copy ? null : await sessionCopy($)
+  if (now.copy !== null && !(await isAlive($, now.copy.root))) {
+    const dead = now.copy.root
+    untouch(dead)
+    forget()
+    dropCache()
+    await update($, view, v => ({
+      ...v,
+      copy: null,
+      isCopyPinned: false,
+      selected: null,
+      copies: v.copies.filter(row => row.path !== dead),
+    }))
+    now = await read($, view)
+  }
+  const session = await sessionCopy($)
+  const hasMoved =
+    session !== null && lastHome !== undefined && session.root !== lastHome
+  if (session !== null) lastHome = session.root
+  const home = now.isCopyPinned && now.copy ? null : session
   let copy = now.copy
   if (
     !copy ||
     (home !== null &&
       !now.isCopyPinned &&
       copy.root !== home.root &&
-      !isTouched(copy.root))
+      (hasMoved || !isTouched(copy.root)))
   )
     copy = home ?? copy
   const t1 = Date.now()
@@ -369,6 +395,8 @@ async function load($: EngineInterface, why: string): Promise<void> {
       ...v,
       note: 'This folder is not in a repository.',
       branch: '',
+      copies: [],
+      selected: null,
       pr: null,
       patch: '',
       patchPath: null,
@@ -400,6 +428,37 @@ async function load($: EngineInterface, why: string): Promise<void> {
   await loadAll($, at, rel)
 }
 
+async function poll($: EngineInterface): Promise<void> {
+  if (isBusy || !(await isOpen($))) return
+  const v = await read($, view)
+  if (v.isDemo) return
+  const root = v.copy?.root ?? ''
+  const head =
+    root === ''
+      ? ''
+      : ((await git($, root, ['rev-parse', 'HEAD', '--abbrev-ref', 'HEAD']).catch(() => null)) ?? '')
+  const cwd = await $.session.cwd()
+  const before = seen
+  seen = { cwd, root, head }
+  if (before === undefined) return
+  const isOutside = before.root === root ? before.head !== head : head === ''
+  if (before.cwd !== cwd || isOutside) await refresh($, false, 'watch')
+}
+
+export function watch($: EngineInterface, isRestart = false): void {
+  if (watching !== undefined && !isRestart) return
+  watching?.cancel()
+  watching = undefined
+  seen = undefined
+  if (settings.watchSeconds <= 0) return
+  try {
+    watching = $.clock.every(settings.watchSeconds * 1000, () => void poll($).catch(() => undefined))
+    void poll($).catch(() => undefined)
+  } catch {
+    watching = undefined
+  }
+}
+
 export async function refresh(
   $: EngineInterface,
   isForced = false,
@@ -423,6 +482,8 @@ export async function refresh(
       await load($, why)
     } while (isStale)
     void loadActions($)
+    void syncBranch($)
+    watch($)
   } catch (error) {
     await update($, view, v => ({ ...v, note: String(error) }))
   } finally {

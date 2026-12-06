@@ -92,6 +92,19 @@ check 'Shift+Tab goes back to search' has 3 '0 of 12'
 key Escape; tmux send-keys -t $S -l 'zz'; sleep 0.7
 check 'Escape hands the keyboard back to the prompt' eval 'screen | grep -q "❯.zz"'
 
+git -C "$WORK/repo" switch -q -c feat/outside
+await 'feat/outside ▾' 40
+check 'a branch switched outside Claude shows without a prompt' has 2 'feat/outside ▾'
+git -C "$WORK/repo" -c user.name=smoke -c user.email=smoke@example.com commit -qam outside
+await 'whole branch' 40
+check 'a commit made outside Claude shows without a prompt' has 3 'whole branch'
+click 4 2; click 5 4; sleep 2
+check 'the pane is on the other worktree again' has 2 'feat/x ▾'
+git -C "$WORK/repo" worktree remove --force wt/x
+await 'feat/outside' 40
+check 'a worktree removed outside Claude hands the pane back' has 2 'feat/outside'
+check 'the removed worktree leaves the header' lacks 2 'feat/x'
+
 echo
 [ $fails -eq 0 ] && echo 'live smoke: all passed' || echo "live smoke: $fails failed"
 exit $fails

@@ -9,7 +9,7 @@ import { DEMO_FILES, DEMO_PATCH } from './demo'
 import { forgetRefusals } from './git'
 import { COPY, COPY_KEY, EDGE_BOTTOM, EDGE_TOP, ROW_KEY, closeCopies, focusOn, hop, nav, nudge } from './keys'
 import { drawPane, list } from './pane'
-import { refresh, show, showSnippet, switchCopy, touch } from './patches'
+import { refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
 import { CODE, INITIAL, PANE, TITLE, settings, visible } from './store'
 
@@ -32,6 +32,7 @@ function setting(value: unknown, fallback: number, min: number, max: number): nu
 export const register: Register = (on, options) => {
   settings.listRows = setting(options?.list_rows, 8, 3, 30)
   settings.previewLines = setting(options?.preview_lines, 400, 50, 3000)
+  settings.watchSeconds = setting(options?.watch_seconds, 5, 0, 60)
   settings.isOpenAtStart = options?.open_at_start !== false
   settings.isFollowingEdits = options?.follow_edits !== false
   settings.listEnds =
@@ -90,6 +91,7 @@ export const register: Register = (on, options) => {
       },
     })
     if (settings.isOpenAtStart) void $.ui.open({ id: PANE, title: TITLE })
+    watch($, true)
     void refresh($, true, 'start')
     void loadBranch($)
 
@@ -289,7 +291,7 @@ export const register: Register = (on, options) => {
     } else void refresh($, false, tool)
     if (
       typeof input.command === 'string' &&
-      /\bgit (push|switch|checkout|commit|worktree)\b|\bgh pr\b/.test(input.command)
+      /\bgit(\s+-\S+(\s+\S+)?)*\s+(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(input.command)
     )
       void loadBranch($)
 
