@@ -189,8 +189,11 @@ line range in the pane while it explains something.
 
 ## How it reads your repository
 
-- It asks Claude Code for diffs and worktrees, and reads nothing outside the
-  repositories the session works in.
+- It asks Claude Code for diffs and worktrees. On its own it reads nothing
+  outside the repositories the session works in.
+- The one exception is `show_code`: it reads whichever file Claude names,
+  inside the repository or not, and shows part of it in the pane. The text
+  goes to the pane only and is not returned to Claude.
 - Claude Code declines to diff some checkouts, such as a linked worktree other
   than the session's own. For a worktree of the session's repository the mod
   runs `git diff` itself, with fsmonitor, hooks, external diff tools, textconv
