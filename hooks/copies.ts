@@ -1,5 +1,5 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { ChangesCopy, ChangesCopyRow } from '../types'
 import { INITIAL, same } from './store'
@@ -44,17 +44,13 @@ export function isTouched(root: string): boolean {
   return touched.has(root)
 }
 
-export async function copyAt(
-  $: EngineInterface,
-  folder: string,
-): Promise<ChangesCopy | null> {
+export async function copyAt($: EngineInterface, folder: string): Promise<ChangesCopy | null> {
   const hit = known.get(folder)
   if (hit !== undefined) return hit
   let copy: ChangesCopy | null = null
   try {
     const found = await $.vcs.detect({ path: folder })
-    if (found)
-      copy = { root: found.root, vcs: found.vcs, branch: found.branch ?? '' }
+    if (found) copy = { root: found.root, vcs: found.vcs, branch: found.branch ?? '' }
   } catch {
     return null
   }
@@ -63,9 +59,7 @@ export async function copyAt(
   return copy
 }
 
-export async function sessionCopy(
-  $: EngineInterface,
-): Promise<ChangesCopy | null> {
+export async function sessionCopy($: EngineInterface): Promise<ChangesCopy | null> {
   return copyAt($, await $.session.cwd())
 }
 
@@ -76,10 +70,7 @@ export async function copyOfFile(
   return copyAt($, folderOf(filePath))
 }
 
-export async function loadCopies(
-  $: EngineInterface,
-  shown: ChangesCopy,
-): Promise<void> {
+export async function loadCopies($: EngineInterface, shown: ChangesCopy): Promise<void> {
   let rows: ChangesCopyRow[] = []
   const before = (await read($, view)).copies
   for (const row of before) if (row.isTouched) touched.add(row.path)
@@ -93,14 +84,8 @@ export async function loadCopies(
         branch: copy.branch ?? '',
         isTouched: touched.has(copy.path),
       }))
-      .filter(
-        row => row.path === home || row.isTouched || row.path === shown.root,
-      )
-      .sort(
-        (a, b) =>
-          rank(a) - rank(b) ||
-          (a.branch || a.path).localeCompare(b.branch || b.path),
-      )
+      .filter(row => row.path === home || row.isTouched || row.path === shown.root)
+      .sort((a, b) => rank(a) - rank(b) || (a.branch || a.path).localeCompare(b.branch || b.path))
   } catch {
     rows = []
   }
@@ -113,8 +98,7 @@ export async function loadCopies(
       },
       ...rows,
     ]
-  if (!same(rows, before))
-    await update($, view, v => ({ ...v, copies: rows }))
+  if (!same(rows, before)) await update($, view, v => ({ ...v, copies: rows }))
 }
 
 export async function shownCopy($: EngineInterface): Promise<ChangesCopy | null> {

@@ -1,5 +1,6 @@
 #!/bin/bash
 # Usage: tests/live-smoke.sh [mod folder]   (needs tmux; sends one Haiku prompt)
+# shellcheck disable=SC2329 # has, lacks and row are called through check
 set -u
 MOD=$(cd "${1:-$(dirname "$0")/..}" && pwd)
 WORK=$(cd "$(mktemp -d)" && pwd -P)

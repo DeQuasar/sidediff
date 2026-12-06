@@ -47,8 +47,7 @@ export const INITIAL: ChangesView = {
   snippet: null,
 }
 
-export const same = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(a) === JSON.stringify(b)
+export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 export function clip(text: string, max: number): string {
   const lines = text.split('\n')
@@ -57,12 +56,7 @@ export function clip(text: string, max: number): string {
   return `${lines.slice(0, max).join('\n')}\n… ${lines.length - max} more lines (Enter on the file shows up to ${PINNED_LINES})`
 }
 
-export function windowTop(
-  top: number,
-  at: number,
-  rows: number,
-  total: number,
-): number {
+export function windowTop(top: number, at: number, rows: number, total: number): number {
   const last = Math.max(0, total - rows)
   let next = Math.min(Math.max(0, top), last)
   if (at >= 0 && at < next) next = at
@@ -71,15 +65,9 @@ export function windowTop(
   return Math.min(Math.max(0, next), last)
 }
 
-export function visible(
-  all: readonly ChangesFile[],
-  v: ChangesView,
-): ChangesFile[] {
+export function visible(all: readonly ChangesFile[], v: ChangesView): ChangesFile[] {
   const needle = v.query.toLowerCase()
   if (needle === '') return [...all]
 
-  return all.filter(
-    f =>
-      f.path.toLowerCase().includes(needle) || v.hits?.includes(f.path) === true,
-  )
+  return all.filter(f => f.path.toLowerCase().includes(needle) || v.hits?.includes(f.path) === true)
 }

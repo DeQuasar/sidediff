@@ -2,10 +2,7 @@ import { HUNK, OVERSCAN } from './store'
 
 export function windowOf(offset: number, rows: number, total: number): [number, number] {
   const stride = OVERSCAN / 2
-  const start = Math.max(
-    0,
-    Math.floor((offset - OVERSCAN) / stride) * stride,
-  )
+  const start = Math.max(0, Math.floor((offset - OVERSCAN) / stride) * stride)
 
   return [start, Math.min(total, start + rows + OVERSCAN * 2 + stride)]
 }
@@ -27,7 +24,7 @@ export function sliceCode(source: string, pick: Pick): Slice {
 
 export function sliceDiff(patch: string, pick: Pick): Slice | null {
   const all = patch.split('\n')
-  const tail = all[all.length - 1]?.startsWith('… ') ? all.pop() ?? '' : ''
+  const tail = all[all.length - 1]?.startsWith('… ') ? (all.pop() ?? '') : ''
   if (all[all.length - 1] === '') all.pop()
   const head = all.findIndex(line => HUNK.test(line))
   if (head === -1) return null
@@ -46,10 +43,7 @@ export function sliceDiff(patch: string, pick: Pick): Slice | null {
     if (run.length === 0) return
     const oldStart = oldCount === 0 ? Math.max(0, oldFrom - 1) : oldFrom
     const newStart = newCount === 0 ? Math.max(0, newFrom - 1) : newFrom
-    out.push(
-      `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@${context}`,
-      ...run,
-    )
+    out.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@${context}`, ...run)
     run = []
   }
   lines.forEach((line, index) => {

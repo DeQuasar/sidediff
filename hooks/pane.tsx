@@ -1,13 +1,13 @@
-import { atom, read } from 'claude-code'
 import type { Register } from 'claude-code'
+import { atom, read } from 'claude-code'
 
 import type { ChangesFile } from '../types'
 import { COPY, EDGE_BOTTOM, EDGE_TOP, hasCopyList, pickCopy, take, toggleCopies } from './keys'
 import { show, showSnippet } from './patches'
 import { fpsLine, frame, verbose } from './perf'
 import { search } from './search'
-import { sliceCode, sliceDiff, windowOf } from './slice'
 import type { Pick } from './slice'
+import { sliceCode, sliceDiff, windowOf } from './slice'
 import { CODE, HUNK, INITIAL, MATCH_ROWS, PANE, settings, visible, windowTop } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
@@ -36,7 +36,11 @@ export function drawPane(on: Parameters<Register>[0]): void {
     const hasCopies = hasCopyList(v)
     const isPicking = hasCopies && v.isCopyListOpen
     list.from =
-      6 + (isPicking ? v.copies.length : 0) + (isVerbose ? 1 : 0) + (v.actions.length > 0 ? 1 : 0) + (hasHint ? 1 : 0)
+      6 +
+      (isPicking ? v.copies.length : 0) +
+      (isVerbose ? 1 : 0) +
+      (v.actions.length > 0 ? 1 : 0) +
+      (hasHint ? 1 : 0)
     list.to = list.from + Math.min(rows, shown.length) + 2
     const { offset, bodyRows } = e.props.scroll
     const isSnippet = v.snippet !== null && !v.isFollowing
@@ -44,7 +48,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
     const cut =
       isSnippet && v.snippet !== null
         ? sliceCode(v.snippet.source, span)
-        : sliceDiff(v.patch, span) ?? sliceCode(v.patch, span)
+        : (sliceDiff(v.patch, span) ?? sliceCode(v.patch, span))
     const isDiff = !isSnippet && HUNK.test(cut.source.split('\n', 1)[0] ?? '')
     frame($, began, offset, cut.above)
     const added = all.reduce((sum, f) => sum + f.added, 0)
@@ -60,8 +64,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
       const badge = f.badge ? `${f.badge.slice(0, 8)} ` : ''
       const counts = `${badge}+${f.added} -${f.removed}`
       const room = Math.max(4, width - counts.length - 5)
-      const path =
-        f.path.length > room ? `…${f.path.slice(f.path.length - room + 1)}` : f.path
+      const path = f.path.length > room ? `…${f.path.slice(f.path.length - room + 1)}` : f.path
 
       return `${mark} ${kind} ${path.padEnd(room)} ${counts}`
     }
@@ -69,8 +72,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
     const rule = '─'.repeat(width)
     const title = (name: string, side: string): string => {
       const room = width - side.length - 1
-      const cutName =
-        name.length > room ? `…${name.slice(name.length - room + 1)}` : name
+      const cutName = name.length > room ? `…${name.slice(name.length - room + 1)}` : name
 
       return `${cutName.padEnd(room)} ${side}`
     }
@@ -81,8 +83,8 @@ export function drawPane(on: Parameters<Register>[0]): void {
     }
 
     const header = (
-      <Box flexDirection="column">
-        <Box flexDirection="row" justifyContent="space-between">
+      <Box flexDirection='column'>
+        <Box flexDirection='row' justifyContent='space-between'>
           {hasCopies ? (
             <Button key={COPY} plain onPress={() => toggleCopies($)}>
               <Text bold>
@@ -90,7 +92,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
               </Text>
             </Button>
           ) : (
-            <Text bold wrap="truncate-end">
+            <Text bold wrap='truncate-end'>
               {v.branch || 'detached'}
             </Text>
           )}
@@ -111,32 +113,32 @@ export function drawPane(on: Parameters<Register>[0]): void {
 
     if (v.note !== null)
       return (
-        <Box flexDirection="column" width={columns} paddingX={1}>
+        <Box flexDirection='column' width={columns} paddingX={1}>
           {header}
           <Text dimColor>{v.note}</Text>
         </Box>
       )
 
     return (
-      <Box flexDirection="column" width={columns} paddingX={1}>
+      <Box flexDirection='column' width={columns} paddingX={1}>
         {header}
-        <Box flexDirection="row" gap={1}>
+        <Box flexDirection='row' gap={1}>
           <Text dimColor>
             {needle === '' ? all.length : `${shown.length} of ${all.length}`}{' '}
             {all.length === 1 ? 'file' : 'files'} ·{' '}
             {v.base === 'head' ? 'uncommitted' : 'whole branch'}
             {v.isFollowing ? '' : ' · pinned'}
           </Text>
-          {all.length > 0 && <Text color="success">+{added}</Text>}
-          {all.length > 0 && <Text color="error">-{removed}</Text>}
+          {all.length > 0 && <Text color='success'>+{added}</Text>}
+          {all.length > 0 && <Text color='error'>-{removed}</Text>}
         </Box>
         {isVerbose && (
-          <Text dimColor wrap="truncate-end">
+          <Text dimColor wrap='truncate-end'>
             redraw asks: {fpsLine(began)}
           </Text>
         )}
         {v.actions.length > 0 && (
-          <Box flexDirection="row" gap={1}>
+          <Box flexDirection='row' gap={1}>
             {v.actions.map(action => (
               <Button
                 key={`act:${action.id}`}
@@ -147,31 +149,29 @@ export function drawPane(on: Parameters<Register>[0]): void {
             ))}
           </Box>
         )}
-        <Box borderStyle="round" borderDimColor paddingX={1} marginTop={1}>
+        <Box borderStyle='round' borderDimColor paddingX={1} marginTop={1}>
           <Input
-            key="search"
-            placeholder="Search files and changes"
+            key='search'
+            placeholder='Search files and changes'
             value={v.query}
             onInput={value => void search($, value)}
             onSubmit={value => search($, value)}
           />
         </Box>
         {hasHint && (
-          <Text dimColor wrap="truncate-end">
+          <Text dimColor wrap='truncate-end'>
             click here or ctrl+x tab, then ↑↓ to move
           </Text>
         )}
         {shown.length === 0 && (
-          <Text dimColor>
-            {all.length === 0 ? 'No changes yet.' : 'Nothing matches.'}
-          </Text>
+          <Text dimColor>{all.length === 0 ? 'No changes yet.' : 'Nothing matches.'}</Text>
         )}
         {hasEdges && (
           <Box height={0}>
-            <Button key={EDGE_TOP} plain label=" " onPress={() => undefined} />
+            <Button key={EDGE_TOP} plain label=' ' onPress={() => undefined} />
           </Box>
         )}
-        {first > 0 && <Text dimColor>  ↑ {first} more</Text>}
+        {first > 0 && <Text dimColor> ↑ {first} more</Text>}
         {shown.slice(first, first + rows).map((f, index) => (
           <Button
             key={`file${first + index}`}
@@ -181,17 +181,13 @@ export function drawPane(on: Parameters<Register>[0]): void {
             onPress={pick(f.path, `file${first + index}`)}
           />
         ))}
-        {shown.length > first + rows && (
-          <Text dimColor>  ↓ {shown.length - first - rows} more</Text>
-        )}
-        {v.matches.length > 0 && <Text dimColor>  elsewhere in the repo</Text>}
+        {shown.length > first + rows && <Text dimColor> ↓ {shown.length - first - rows} more</Text>}
+        {v.matches.length > 0 && <Text dimColor> elsewhere in the repo</Text>}
         {v.matches.slice(0, MATCH_ROWS).map((match, index) => (
           <Button
             key={`hit${index}`}
             plain
-            dimColor={
-              v.snippet?.path !== match.path || v.snippet.line !== match.line
-            }
+            dimColor={v.snippet?.path !== match.path || v.snippet.line !== match.line}
             label={`  ${match.path}:${match.line}  ${match.text}`.slice(0, width)}
             onPress={async () => {
               await take($, `hit${index}`)
@@ -200,11 +196,11 @@ export function drawPane(on: Parameters<Register>[0]): void {
           />
         ))}
         {v.matches.length > MATCH_ROWS && (
-          <Text dimColor>  {v.matches.length - MATCH_ROWS} more matches, keep typing to narrow</Text>
+          <Text dimColor> {v.matches.length - MATCH_ROWS} more matches, keep typing to narrow</Text>
         )}
         {hasEdges && (
           <Box height={0}>
-            <Button key={EDGE_BOTTOM} plain label=" " onPress={() => undefined} />
+            <Button key={EDGE_BOTTOM} plain label=' ' onPress={() => undefined} />
           </Box>
         )}
         {(isSnippet || v.patchPath !== null) && <Text dimColor>{rule}</Text>}
@@ -219,15 +215,12 @@ export function drawPane(on: Parameters<Register>[0]): void {
         {!isSnippet && v.patchPath !== null && (
           <Button key={CODE} plain onPress={() => undefined}>
             <Text bold>
-              {title(
-                v.patchPath,
-                current ? `+${current.added} -${current.removed}` : '',
-              )}
+              {title(v.patchPath, current ? `+${current.added} -${current.removed}` : '')}
             </Text>
           </Button>
         )}
         {(isSnippet || v.patchPath !== null) && (
-          <Box flexDirection="column" overflowY="scroll">
+          <Box flexDirection='column' overflowY='scroll'>
             {cut.above > 0 && <Box height={cut.above} />}
             {!isSnippet && v.patch === '' ? (
               <Text dimColor>No text diff for this file.</Text>
@@ -237,13 +230,11 @@ export function drawPane(on: Parameters<Register>[0]): void {
                 format={isDiff ? 'diff' : 'source'}
                 path={(isSnippet ? v.snippet?.path : v.patchPath) ?? undefined}
                 startLine={isSnippet ? (v.snippet?.startLine ?? 1) + cut.above : undefined}
-                wrap="truncate-end"
+                wrap='truncate-end'
               />
             )}
             {cut.below > 0 && <Box height={cut.below} />}
-            {cut.below === 0 && cut.tail !== '' && (
-              <Text dimColor>{cut.tail}</Text>
-            )}
+            {cut.below === 0 && cut.tail !== '' && <Text dimColor>{cut.tail}</Text>}
           </Box>
         )}
       </Box>

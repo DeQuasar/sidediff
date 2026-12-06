@@ -1,11 +1,7 @@
-import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
+import { atom, read } from 'claude-code'
 
-import type {
-  ChangesListing,
-  ChangesOpenArgs,
-  ChangesSelection,
-} from '../types'
+import type { ChangesListing, ChangesOpenArgs, ChangesSelection } from '../types'
 import { refresh, show, showSnippet } from './patches'
 import { INITIAL, PANE, TITLE } from './store'
 
@@ -22,18 +18,13 @@ export async function listing($: EngineInterface): Promise<ChangesListing> {
   return { copy: v.copy, base: v.base, files: await read($, files) }
 }
 
-export async function selection(
-  $: EngineInterface,
-): Promise<ChangesSelection> {
+export async function selection($: EngineInterface): Promise<ChangesSelection> {
   const v = await read($, view)
 
   return { path: v.selected, isPinned: !v.isFollowing }
 }
 
-export async function open(
-  $: EngineInterface,
-  e: ChangesOpenArgs,
-): Promise<{ isShown: boolean }> {
+export async function open($: EngineInterface, e: ChangesOpenArgs): Promise<{ isShown: boolean }> {
   await $.ui.open({ id: PANE, title: TITLE })
   if (e.line !== undefined)
     return {
@@ -46,11 +37,8 @@ export async function open(
     }
   const root = (await read($, view)).copy?.root
   const path =
-    root !== undefined && e.path.startsWith(`${root}/`)
-      ? e.path.slice(root.length + 1)
-      : e.path
-  if (!(await read($, files)).some(f => f.path === path))
-    return { isShown: false }
+    root !== undefined && e.path.startsWith(`${root}/`) ? e.path.slice(root.length + 1) : e.path
+  if (!(await read($, files)).some(f => f.path === path)) return { isShown: false }
   await show($, path, true)
 
   return { isShown: true }

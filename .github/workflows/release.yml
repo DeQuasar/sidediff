@@ -31,6 +31,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Check
         run: |
+          npx --yes @biomejs/biome@2.6.10 ci .
           claude plugin validate .
           claude plugin test .
       - name: Bump the version

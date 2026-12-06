@@ -1,5 +1,5 @@
-import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { ChangesListing, ChangesView } from '../types'
 import { listing, open, reload, selection } from './api'
@@ -7,11 +7,22 @@ import { loadBranch } from './branch'
 import { copyOfFile, forget, isTouched, loadCopies, markTouched } from './copies'
 import { DEMO_FILES, DEMO_PATCH } from './demo'
 import { forgetRefusals } from './git'
-import { COPY, COPY_KEY, EDGE_BOTTOM, EDGE_TOP, ROW_KEY, closeCopies, focusOn, hop, nav, nudge } from './keys'
+import {
+  COPY,
+  COPY_KEY,
+  closeCopies,
+  EDGE_BOTTOM,
+  EDGE_TOP,
+  focusOn,
+  hop,
+  nav,
+  nudge,
+  ROW_KEY,
+} from './keys'
 import { drawPane, list } from './pane'
 import { refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
-import { CODE, INITIAL, PANE, TITLE, settings, visible } from './store'
+import { CODE, INITIAL, PANE, settings, TITLE, visible } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-2',
@@ -36,15 +47,10 @@ export const register: Register = (on, options) => {
   settings.isOpenAtStart = options?.open_at_start !== false
   settings.isFollowingEdits = options?.follow_edits !== false
   settings.listEnds =
-    options?.list_ends === 'stop' || options?.list_ends === 'leave'
-      ? options.list_ends
-      : 'wrap'
-  settings.base =
-    options?.base === 'head' || options?.base === 'default'
-      ? options.base
-      : 'auto'
+    options?.list_ends === 'stop' || options?.list_ends === 'leave' ? options.list_ends : 'wrap'
+  settings.base = options?.base === 'head' || options?.base === 'default' ? options.base : 'auto'
 
-  on('engine.create', async ($, e, next) => ({
+  on('engine.create', async (_$, e, next) => ({
     ...(await next(e)),
     changes: {
       files: async () => ({ copy: null, base: 'head' as const, files: [] }),
@@ -82,7 +88,10 @@ export const register: Register = (on, options) => {
       inputSchema: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'File path, absolute or relative to the repository root' },
+          path: {
+            type: 'string',
+            description: 'File path, absolute or relative to the repository root',
+          },
           line: { type: 'integer', description: 'First line of the snippet, 1-based' },
           end_line: { type: 'integer', description: 'Last line of the snippet' },
           note: { type: 'string', description: 'One line on what this shows' },
@@ -157,9 +166,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     void update($, view, v =>
-      v.isFollowing && !v.isCopyPinned
-        ? v
-        : { ...v, isFollowing: true, isCopyPinned: false },
+      v.isFollowing && !v.isCopyPinned ? v : { ...v, isFollowing: true, isCopyPinned: false },
     )
     void refresh($, false, 'prompt')
 
@@ -241,7 +248,11 @@ export const register: Register = (on, options) => {
       end_line?: unknown
       note?: unknown
     }
-    if (typeof input.path !== 'string' || typeof input.line !== 'number' || !Number.isFinite(input.line))
+    if (
+      typeof input.path !== 'string' ||
+      typeof input.line !== 'number' ||
+      !Number.isFinite(input.line)
+    )
       return { result: 'show_code needs a path and a line.' }
     const shown = await open($, {
       path: input.path,
@@ -278,8 +289,7 @@ export const register: Register = (on, options) => {
           if (v.copy !== null && !v.isDemo) void loadCopies($, v.copy)
         }
         touch(path)
-        const isElsewhere =
-          copy !== null && v.copy !== null && copy.root !== v.copy.root
+        const isElsewhere = copy !== null && v.copy !== null && copy.root !== v.copy.root
         if (
           isElsewhere &&
           settings.isFollowingEdits &&
@@ -293,7 +303,9 @@ export const register: Register = (on, options) => {
     } else void refresh($, false, tool)
     if (
       typeof input.command === 'string' &&
-      /\bgit\b[^|;&\n]*?\s(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(input.command)
+      /\bgit\b[^|;&\n]*?\s(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b|\bgh pr\b/.test(
+        input.command,
+      )
     )
       void loadBranch($)
 

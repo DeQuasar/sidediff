@@ -54,9 +54,7 @@ export function report(drawn: readonly string[]): string {
     const warm = shows.filter(one => one.isCached)
     const cold = shows.filter(one => !one.isCached)
     const mean = (list: readonly { ms: number }[]): number =>
-      list.length === 0
-        ? 0
-        : Math.round(list.reduce((sum, one) => sum + one.ms, 0) / list.length)
+      list.length === 0 ? 0 : Math.round(list.reduce((sum, one) => sum + one.ms, 0) / list.length)
 
     return `${shows.length} file switches: ${warm.length} from cache (mean ${mean(warm)}ms), ${cold.length} fetched (mean ${mean(cold)}ms)`
   }
@@ -106,7 +104,8 @@ export function drawReport(): string {
   const first = frames[0]?.at ?? 0
   const gaps = frames.slice(1).map((frame, index) => frame.at - (frames[index]?.at ?? frame.at))
   const busy = gaps.filter(gap => gap < 500).sort((x, y) => x - y)
-  const at = (share: number) => busy[Math.min(busy.length - 1, Math.floor(busy.length * share))] ?? 0
+  const at = (share: number) =>
+    busy[Math.min(busy.length - 1, Math.floor(busy.length * share))] ?? 0
   const shifts = frames.filter(frame => frame.isShift).length
 
   return [
@@ -121,12 +120,7 @@ export function drawReport(): string {
   ].join('\n')
 }
 
-export function frame(
-  $: EngineInterface,
-  began: number,
-  offset: number,
-  above: number,
-): void {
+export function frame($: EngineInterface, began: number, offset: number, above: number): void {
   const last = frames[frames.length - 1]
   frames.push({
     at: began,

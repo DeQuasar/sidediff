@@ -193,9 +193,13 @@ line range in the pane while it explains something.
 
 ```sh
 claude plugin validate .
+npx -y @biomejs/biome@2.6.10 check .
 npx -y -p typescript tsc -p .
 claude plugin test .
 ```
+
+Biome lints and formats the TypeScript and JSON with the rules in
+`biome.json`; `npx -y @biomejs/biome@2.6.10 check --write .` applies its fixes.
 
 `claude plugin test .` runs the kit tests in `tests/changes.test.tsx`. The kit
 cannot press keys, so `tests/live-smoke.sh` covers the rest: it starts a real
@@ -205,8 +209,9 @@ wheel ticks and keys. It needs tmux and sends one Haiku prompt per run.
 To run the mod from a checkout, point `CLAUDE_CODE_PLUGIN_DIRS` at the folder
 or start Claude Code with `claude --plugin-dir <folder>`.
 
-CI runs `claude plugin validate .` and `claude plugin test .` on every pull
-request and push to `main`. The type check needs the types Claude Code writes
+CI runs Biome, ShellCheck on `tests/*.sh`, actionlint on the workflows,
+`claude plugin validate .` and `claude plugin test .` on every pull request and
+push to `main`. The type check needs the types Claude Code writes
 into `.claude-plugin/types/` during an interactive session, so it runs locally
 only.
 
