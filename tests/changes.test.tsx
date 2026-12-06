@@ -130,364 +130,378 @@ const settle = async () => {
   for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
 }
 
-test('the session folder is detected by its absolute path and its files listed', async ($, on) => {
-  const seen = engine(on)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  const ui = await $.ui.mount(PANE)
+for (const surface of ['terminal', 'desktop'] as const) {
+  const pane = { ...PANE, surface }
 
-  expect(seen.detected.every(path => path.startsWith('/'))).toBe(true)
-  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
-  expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/c\.ts/)
-  await ui.unmount()
-})
-
-test('a second visit to a file asks for no diff', async ($, on) => {
-  const seen = engine(on)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  const ui = await $.ui.mount(PANE)
-  await ui.press({ key: 'file1' })
-  await settle()
-  const before = seen.diffs.length
-  await ui.press({ key: 'file0' })
-  await ui.press({ key: 'file1' })
-  await settle()
-
-  expect(seen.diffs.length).toBe(before)
-  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/▸/)
-  await ui.unmount()
-})
-
-test('in a long list one diff fetches the files around the one pressed', async ($, on) => {
-  const seen = engine(on)
-  seen.listed[HOME] = Array.from(
-    { length: 50 },
-    (_, index) => `f${String(index).padStart(2, '0')}.ts`,
-  )
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  const ui = await $.ui.mount(PANE)
-  const before = seen.diffs.length
-  await ui.press({ key: 'file3' })
-  await settle()
-  const asked = seen.diffs.slice(before)
-
-  expect(asked.length).toBe(1)
-  expect(asked[0]?.paths).toEqual(['f07.ts', 'f08.ts', 'f09.ts'])
-  const after = seen.diffs.length
-  await ui.press({ key: 'file4' })
-  await ui.press({ key: 'file5' })
-  await settle()
-  const fetched = seen.diffs.slice(after).flatMap(one => one.paths ?? [])
-
-  expect(fetched).not.toContain('f04.ts')
-  expect(fetched).not.toContain('f05.ts')
-  expect((await ui.find({ type: 'Button', key: 'file5' }))?.text).toMatch(/▸/)
-  await ui.unmount()
-})
-
-test('an untracked file the engine counts as empty shows its line count', async ($, on) => {
-  const seen = engine(on)
-  seen.listed[HOME] = ['a.ts', 'new.ts']
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  const ui = await $.ui.mount(PANE)
-
-  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/\+2 -0/)
-  await ui.unmount()
-})
-
-test('a deleted file shows D and a file with only removals shows M', async ($, on) => {
-  const seen = engine(on)
-  seen.listed[HOME] = ['a.ts', 'gone-empty.ts', 'gone.ts', 'locked.ts', 'trim.ts']
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  const ui = await $.ui.mount(PANE)
-
-  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/ D gone-empty\.ts/)
-  expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/ D gone\.ts/)
-  expect((await ui.find({ type: 'Button', key: 'file3' }))?.text).toMatch(/ M locked\.ts/)
-  expect((await ui.find({ type: 'Button', key: 'file4' }))?.text).toMatch(/ M trim\.ts/)
-  await ui.unmount()
-})
-
-test('a worktree this session has not edited stays out of the dropdown', async ($, on) => {
-  engine(on)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  const ui = await $.ui.mount(PANE)
-
-  expect(await ui.find({ type: 'Button', key: 'copy' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('an edit in another worktree switches the pane to it', async ($, on) => {
-  engine(on)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  await $.tool.call({ tool: 'Edit', file_path: `${OTHER}/x.ts`, old_string: 'a', new_string: 'b' })
-  let ui = await $.ui.mount(PANE)
-  for (let turn = 0; turn < 20; turn += 1) {
-    if (/x\.ts/.test((await ui.find({ type: 'Button', key: 'file0' }))?.text ?? '')) break
-    await ui.unmount()
+  test(`the session folder is detected by its absolute path and its files listed (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
     await settle()
-    ui = await $.ui.mount(PANE)
-  }
+    const ui = await $.ui.mount(pane)
 
-  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
-  expect(await ui.find({ type: 'Button', key: 'copy' })).toBeDefined()
-  await ui.unmount()
-})
-
-type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[0]
-
-async function inOther($: Kit) {
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  await $.tool.call({ tool: 'Edit', file_path: `${OTHER}/x.ts`, old_string: 'a', new_string: 'b' })
-  let ui = await $.ui.mount(PANE)
-  for (let turn = 0; turn < 20; turn += 1) {
-    if (/x\.ts/.test((await ui.find({ type: 'Button', key: 'file0' }))?.text ?? '')) break
+    expect(seen.detected.every(path => path.startsWith('/'))).toBe(true)
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+    expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/c\.ts/)
     await ui.unmount()
-    await settle()
-    ui = await $.ui.mount(PANE)
-  }
-  await ui.unmount()
-}
-
-async function redrawn($: Kit) {
-  await settle()
-
-  return $.ui.mount(PANE)
-}
-
-test('pressing the branch opens the worktree list and pressing it again closes it', async ($, on) => {
-  engine(on)
-  await inOther($)
-  let ui = await redrawn($)
-
-  expect(await ui.find({ type: 'Button', key: 'copy1' })).toBeUndefined()
-  await ui.press({ key: 'copy' })
-  await ui.unmount()
-  ui = await redrawn($)
-  expect((await ui.find({ type: 'Button', key: 'copy0' }))?.text).toMatch(/main/)
-  expect((await ui.find({ type: 'Button', key: 'copy1' }))?.text).toMatch(/feat\/x/)
-  await ui.press({ key: 'copy' })
-  await ui.unmount()
-  ui = await redrawn($)
-  expect(await ui.find({ type: 'Button', key: 'copy1' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('picking a worktree in the list shows its files and closes the list', async ($, on) => {
-  engine(on)
-  await inOther($)
-  let ui = await redrawn($)
-  await ui.press({ key: 'copy' })
-  await ui.unmount()
-  ui = await redrawn($)
-  await ui.press({ key: 'copy0' })
-  await ui.unmount()
-  ui = await redrawn($)
-
-  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
-  expect(await ui.find({ type: 'Button', key: 'copy0' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('pressing a file closes an open worktree list', async ($, on) => {
-  engine(on)
-  await inOther($)
-  let ui = await redrawn($)
-  await ui.press({ key: 'copy' })
-  await ui.unmount()
-  ui = await redrawn($)
-  await ui.press({ key: 'file0' })
-  await ui.unmount()
-  ui = await redrawn($)
-
-  expect(await ui.find({ type: 'Button', key: 'copy0' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a worktree the engine will not diff is read with git', async ($, on) => {
-  engine(on, true)
-  await inOther($)
-  const ui = await redrawn($)
-
-  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
-  expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/A y\.ts +\+2 -0/)
-  expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/A z\.bin +\+0 -0/)
-  expect(await ui.find({ text: /from git/ })).toBeDefined()
-  await ui.unmount()
-})
-
-test('a refused worktree that sets git filters is not read with git', async ($, on) => {
-  engine(on, true, true)
-  await inOther($)
-  const ui = await redrawn($)
-
-  expect(await ui.find({ text: /git filters/ })).toBeDefined()
-  expect(await ui.find({ text: /from git/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a removed worktree hands the pane back to the session folder', async ($, on) => {
-  const seen = engine(on)
-  await inOther($)
-  seen.gone.add(OTHER)
-  await $.tool.call({ tool: 'Bash', command: 'ls' })
-  const ui = await redrawn($)
-
-  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
-  expect(await ui.find({ type: 'Button', key: 'copy' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a branch switched by a command the plugin does not know shows at the next refresh', async ($, on) => {
-  const seen = engine(on)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  seen.branches[HOME] = 'feat/new'
-  await $.tool.call({ tool: 'Bash', command: 'make ship' })
-  const ui = await redrawn($)
-
-  expect(await ui.find({ text: /feat\/new/ })).toBeDefined()
-  await ui.unmount()
-})
-
-test('the pane follows the session into another worktree', async ($, on) => {
-  const seen = engine(on)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  await $.tool.call({ tool: 'Edit', file_path: `${HOME}/a.ts`, old_string: 'a', new_string: 'b' })
-  await settle()
-  seen.at.cwd = OTHER
-  await $.tool.call({ tool: 'Bash', command: 'ls' })
-  const ui = await redrawn($)
-
-  expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
-  await ui.unmount()
-})
-
-test('a commit made outside Claude refreshes the open pane', async ($, on) => {
-  const clock = mock.clock(on)
-  const seen = engine(on)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  await clock.advance(5000)
-  const before = seen.diffs.length
-  await clock.advance(5000)
-  expect(seen.diffs.length).toBe(before)
-  seen.heads[HOME] = 'bbb\nmain\n'
-  await clock.advance(5000)
-
-  expect(seen.diffs.length).toBeGreaterThan(before)
-})
-
-test('a new session restarts the outside check instead of adding a second one', async ($, on) => {
-  const clock = mock.clock(on)
-  const seen = engine(on)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  await clock.advance(5000)
-  const before = seen.revs.length
-  await clock.advance(5000)
-
-  expect(seen.revs.length - before).toBe(1)
-})
-
-test('state an earlier version stored is declined', async ($, on) => {
-  engine(on)
-  on('state.get', () => ({
-    value: { value: { selected: 'old.ts', note: 'stale' }, version: 1 },
-  }))
-  const ui = await $.ui.mount(PANE)
-
-  expect(await ui.find({ type: 'Text', text: /stale/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a wheel tick over the list scrolls the list, not the diff', async ($, on) => {
-  const seen = engine(on)
-  seen.listed[HOME] = Array.from({ length: 20 }, (_, index) => `f${index}.ts`)
-  await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
-  await settle()
-  const ui = await $.ui.mount(PANE)
-  await $.ui.scroll({
-    component: 'Pane',
-    requestId: 'changes',
-    offset: 3,
-    by: 3,
-    bodyRows: 30,
-    contentRows: 60,
-    origin: { kind: 'person' },
-    pointer: { column: 4, row: 8 },
   })
-  await settle()
 
-  expect(await ui.find({ type: 'Button', key: 'file0' })).toBeUndefined()
-  expect(await ui.find({ type: 'Button', key: 'file3' })).toBeDefined()
-  await ui.unmount()
-})
-
-test(
-  'another plugin filters the list, badges files and adds an action',
-  {
-    plugins: [
-      {
-        name: 'extender',
-        register(on) {
-          on('changes.list', async (_, e, next) =>
-            next({
-              ...e,
-              files: e.files
-                .filter(one => one.path !== 'b.ts')
-                .map(one => ({ ...one, badge: 'ok' })),
-            }),
-          )
-          on('changes.actions', async (_, e, next) => {
-            const beneath = await next(e)
-
-            return 'value' in beneath && beneath.value
-              ? { value: [...beneath.value, { id: 'tests', label: 'Run tests' }] }
-              : beneath
-          })
-          on('changes.act', async ($, e, next) => {
-            if (e.id !== 'tests') return next(e)
-            await $.ui.toast(`acted ${e.id} on ${e.selected}`)
-
-            return { value: { isHandled: true } }
-          })
-        },
-      },
-    ],
-  },
-  async ($, on) => {
-    engine(on)
-    const toasts: string[] = []
-    on('ui.toast', (_, e) => {
-      toasts.push(e.text)
-
-      return { value: undefined }
-    })
-    await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true })
+  test(`a second visit to a file asks for no diff (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
     await settle()
-    let ui = await $.ui.mount(PANE)
+    const ui = await $.ui.mount(pane)
+    await ui.press({ key: 'file1' })
+    await settle()
+    const before = seen.diffs.length
+    await ui.press({ key: 'file0' })
+    await ui.press({ key: 'file1' })
+    await settle()
+
+    expect(seen.diffs.length).toBe(before)
+    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/▸/)
+    await ui.unmount()
+  })
+
+  test(`in a long list one diff fetches the files around the one pressed (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.listed[HOME] = Array.from(
+      { length: 50 },
+      (_, index) => `f${String(index).padStart(2, '0')}.ts`,
+    )
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+    const before = seen.diffs.length
+    await ui.press({ key: 'file3' })
+    await settle()
+    const asked = seen.diffs.slice(before)
+
+    expect(asked.length).toBe(1)
+    expect(asked[0]?.paths).toEqual(['f07.ts', 'f08.ts', 'f09.ts'])
+    const after = seen.diffs.length
+    await ui.press({ key: 'file4' })
+    await ui.press({ key: 'file5' })
+    await settle()
+    const fetched = seen.diffs.slice(after).flatMap(one => one.paths ?? [])
+
+    expect(fetched).not.toContain('f04.ts')
+    expect(fetched).not.toContain('f05.ts')
+    expect((await ui.find({ type: 'Button', key: 'file5' }))?.text).toMatch(/▸/)
+    await ui.unmount()
+  })
+
+  test(`an untracked file the engine counts as empty shows its line count (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.listed[HOME] = ['a.ts', 'new.ts']
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+
+    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/\+2 -0/)
+    await ui.unmount()
+  })
+
+  test(`a deleted file shows D and a file with only removals shows M (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.listed[HOME] = ['a.ts', 'gone-empty.ts', 'gone.ts', 'locked.ts', 'trim.ts']
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+
+    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/ D gone-empty\.ts/)
+    expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/ D gone\.ts/)
+    expect((await ui.find({ type: 'Button', key: 'file3' }))?.text).toMatch(/ M locked\.ts/)
+    expect((await ui.find({ type: 'Button', key: 'file4' }))?.text).toMatch(/ M trim\.ts/)
+    await ui.unmount()
+  })
+
+  test(`a worktree this session has not edited stays out of the dropdown (${surface})`, async ($, on) => {
+    engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+
+    expect(await ui.find({ type: 'Button', key: 'copy' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`an edit in another worktree switches the pane to it (${surface})`, async ($, on) => {
+    engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    await $.tool.call({
+      tool: 'Edit',
+      file_path: `${OTHER}/x.ts`,
+      old_string: 'a',
+      new_string: 'b',
+    })
+    let ui = await $.ui.mount(pane)
     for (let turn = 0; turn < 20; turn += 1) {
-      if (await ui.find({ type: 'Button', key: 'act:tests' })) break
+      if (/x\.ts/.test((await ui.find({ type: 'Button', key: 'file0' }))?.text ?? '')) break
       await ui.unmount()
       await settle()
-      ui = await $.ui.mount(PANE)
+      ui = await $.ui.mount(pane)
     }
 
-    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/c\.ts.*ok/)
-    expect(await ui.find({ type: 'Button', key: 'file2' })).toBeUndefined()
-    await ui.press({ key: 'act:tests' })
-    expect(toasts).toEqual(['acted tests on a.ts'])
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
+    expect(await ui.find({ type: 'Button', key: 'copy' })).toBeDefined()
     await ui.unmount()
-  },
-)
+  })
+
+  type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[0]
+
+  async function inOther($: Kit) {
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    await $.tool.call({
+      tool: 'Edit',
+      file_path: `${OTHER}/x.ts`,
+      old_string: 'a',
+      new_string: 'b',
+    })
+    let ui = await $.ui.mount(pane)
+    for (let turn = 0; turn < 20; turn += 1) {
+      if (/x\.ts/.test((await ui.find({ type: 'Button', key: 'file0' }))?.text ?? '')) break
+      await ui.unmount()
+      await settle()
+      ui = await $.ui.mount(pane)
+    }
+    await ui.unmount()
+  }
+
+  async function redrawn($: Kit) {
+    await settle()
+
+    return $.ui.mount(pane)
+  }
+
+  test(`pressing the branch opens the worktree list and pressing it again closes it (${surface})`, async ($, on) => {
+    engine(on)
+    await inOther($)
+    let ui = await redrawn($)
+
+    expect(await ui.find({ type: 'Button', key: 'copy1' })).toBeUndefined()
+    await ui.press({ key: 'copy' })
+    await ui.unmount()
+    ui = await redrawn($)
+    expect((await ui.find({ type: 'Button', key: 'copy0' }))?.text).toMatch(/main/)
+    expect((await ui.find({ type: 'Button', key: 'copy1' }))?.text).toMatch(/feat\/x/)
+    await ui.press({ key: 'copy' })
+    await ui.unmount()
+    ui = await redrawn($)
+    expect(await ui.find({ type: 'Button', key: 'copy1' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`picking a worktree in the list shows its files and closes the list (${surface})`, async ($, on) => {
+    engine(on)
+    await inOther($)
+    let ui = await redrawn($)
+    await ui.press({ key: 'copy' })
+    await ui.unmount()
+    ui = await redrawn($)
+    await ui.press({ key: 'copy0' })
+    await ui.unmount()
+    ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+    expect(await ui.find({ type: 'Button', key: 'copy0' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`pressing a file closes an open worktree list (${surface})`, async ($, on) => {
+    engine(on)
+    await inOther($)
+    let ui = await redrawn($)
+    await ui.press({ key: 'copy' })
+    await ui.unmount()
+    ui = await redrawn($)
+    await ui.press({ key: 'file0' })
+    await ui.unmount()
+    ui = await redrawn($)
+
+    expect(await ui.find({ type: 'Button', key: 'copy0' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`a worktree the engine will not diff is read with git (${surface})`, async ($, on) => {
+    engine(on, true)
+    await inOther($)
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
+    expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/A y\.ts +\+2 -0/)
+    expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/A z\.bin +\+0 -0/)
+    expect(await ui.find({ text: /from git/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test(`a refused worktree that sets git filters is not read with git (${surface})`, async ($, on) => {
+    engine(on, true, true)
+    await inOther($)
+    const ui = await redrawn($)
+
+    expect(await ui.find({ text: /git filters/ })).toBeDefined()
+    expect(await ui.find({ text: /from git/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`a removed worktree hands the pane back to the session folder (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    await inOther($)
+    seen.gone.add(OTHER)
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+    expect(await ui.find({ type: 'Button', key: 'copy' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`a branch switched by a command the plugin does not know shows at the next refresh (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    seen.branches[HOME] = 'feat/new'
+    await $.tool.call({ tool: 'Bash', command: 'make ship' })
+    const ui = await redrawn($)
+
+    expect(await ui.find({ text: /feat\/new/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test(`the pane follows the session into another worktree (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    await $.tool.call({ tool: 'Edit', file_path: `${HOME}/a.ts`, old_string: 'a', new_string: 'b' })
+    await settle()
+    seen.at.cwd = OTHER
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/x\.ts/)
+    await ui.unmount()
+  })
+
+  test(`a commit made outside Claude refreshes the open pane (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    const before = seen.diffs.length
+    await clock.advance(5000)
+    expect(seen.diffs.length).toBe(before)
+    seen.heads[HOME] = 'bbb\nmain\n'
+    await clock.advance(5000)
+
+    expect(seen.diffs.length).toBeGreaterThan(before)
+  })
+
+  test(`a new session restarts the outside check instead of adding a second one (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    const before = seen.revs.length
+    await clock.advance(5000)
+
+    expect(seen.revs.length - before).toBe(1)
+  })
+
+  test(`state an earlier version stored is declined (${surface})`, async ($, on) => {
+    engine(on)
+    on('state.get', () => ({
+      value: { value: { selected: 'old.ts', note: 'stale' }, version: 1 },
+    }))
+    const ui = await $.ui.mount(pane)
+
+    expect(await ui.find({ type: 'Text', text: /stale/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`a wheel tick over the list scrolls the list, not the diff (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.listed[HOME] = Array.from({ length: 20 }, (_, index) => `f${index}.ts`)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+    await $.ui.scroll({
+      component: 'Pane',
+      requestId: 'changes',
+      offset: 3,
+      by: 3,
+      bodyRows: 30,
+      contentRows: 60,
+      origin: { kind: 'person' },
+      pointer: { column: 4, row: 8 },
+    })
+    await settle()
+
+    expect(await ui.find({ type: 'Button', key: 'file0' })).toBeUndefined()
+    expect(await ui.find({ type: 'Button', key: 'file3' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test(
+    `another plugin filters the list, badges files and adds an action (${surface})`,
+    {
+      plugins: [
+        {
+          name: 'extender',
+          register(on) {
+            on('changes.list', async (_, e, next) =>
+              next({
+                ...e,
+                files: e.files
+                  .filter(one => one.path !== 'b.ts')
+                  .map(one => ({ ...one, badge: 'ok' })),
+              }),
+            )
+            on('changes.actions', async (_, e, next) => {
+              const beneath = await next(e)
+
+              return 'value' in beneath && beneath.value
+                ? { value: [...beneath.value, { id: 'tests', label: 'Run tests' }] }
+                : beneath
+            })
+            on('changes.act', async ($, e, next) => {
+              if (e.id !== 'tests') return next(e)
+              await $.ui.toast(`acted ${e.id} on ${e.selected}`)
+
+              return { value: { isHandled: true } }
+            })
+          },
+        },
+      ],
+    },
+    async ($, on) => {
+      engine(on)
+      const toasts: string[] = []
+      on('ui.toast', (_, e) => {
+        toasts.push(e.text)
+
+        return { value: undefined }
+      })
+      await $.session.start({ cwd: HOME, surface, isInteractive: true })
+      await settle()
+      let ui = await $.ui.mount(pane)
+      for (let turn = 0; turn < 20; turn += 1) {
+        if (await ui.find({ type: 'Button', key: 'act:tests' })) break
+        await ui.unmount()
+        await settle()
+        ui = await $.ui.mount(pane)
+      }
+
+      expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/c\.ts.*ok/)
+      expect(await ui.find({ type: 'Button', key: 'file2' })).toBeUndefined()
+      await ui.press({ key: 'act:tests' })
+      expect(toasts).toEqual(['acted tests on a.ts'])
+      await ui.unmount()
+    },
+  )
+}
