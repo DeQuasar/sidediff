@@ -9,6 +9,18 @@
   "repository": "https://github.com/DeQuasar/sidediff",
   "types": "./types/index.d.ts",
   "license": "MIT",
+  "keywords": [
+    "diff",
+    "git",
+    "worktree",
+    "pane",
+    "review"
+  ],
+  "network": {
+    "hosts": [
+      "api.github.com"
+    ]
+  },
   "userConfig": {
     "list_rows": {
       "type": "number",
