@@ -17,12 +17,13 @@ import {
 import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
 import type { Found } from './git'
-import { diffOf, git } from './git'
+import { diffOf, git, readPlain } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
 import {
   clip,
   INITIAL,
+  NEW_FILE_BYTES,
   PANE,
   PINNED_LINES,
   PREFETCH_FILES,
@@ -133,12 +134,8 @@ export async function showSnippet(
 ): Promise<boolean> {
   const copy = await shownCopy($)
   const full = at.path.startsWith('/') || !copy ? at.path : `${copy.root}/${at.path}`
-  let text: string
-  try {
-    text = await $.fs.read(full)
-  } catch {
-    return false
-  }
+  const text = await readPlain($, full, NEW_FILE_BYTES)
+  if (text === null) return false
   const lines = text.split('\n')
   const line = Math.min(Math.max(1, Math.trunc(at.line)), lines.length)
   const startLine = Math.max(1, line - 20)

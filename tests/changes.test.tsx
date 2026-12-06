@@ -40,6 +40,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const revs: string[] = []
   const at = { cwd: HOME, hasStatus: true }
   const statusCalls: { argv: string[]; env?: Record<string, string> }[] = []
+  const gits: string[][] = []
   const listed: Record<string, string[]> = {
     [HOME]: ['a.ts', 'b.ts', 'c.ts'],
     [OTHER]: ['x.ts'],
@@ -60,6 +61,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     const said = (stdout: string, exitCode = 0) => ({
       value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
     })
+    if (e.argv[0] === 'git') gits.push([...e.argv])
     if (e.argv[0] === 'git' && e.argv.includes('rev-parse')) {
       revs.push(e.init?.cwd ?? '')
 
@@ -81,7 +83,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     if (e.argv.includes('config')) return hasFilters ? said('filter.x.clean sh\n') : said('', 1)
     if (e.argv.includes('--numstat')) return said('1\t0\tx.ts\0')
     if (e.argv.includes('ls-files')) return said('y.ts\0z.bin\0')
-    if (e.argv.includes('diff'))
+    if (e.argv.includes('diff-index'))
       return said(
         'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,1 +1,2 @@\n line\n+from git\n',
       )
@@ -95,7 +97,12 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     const kind = /\.\w+$/.test(e.path) ? ('file' as const) : ('dir' as const)
 
     return {
-      value: { kind, size: e.path.endsWith('z.bin') ? 5_000_000 : 3, mtimeMs: 0, isLink: false },
+      value: {
+        kind,
+        size: e.path.endsWith('z.bin') ? 5_000_000 : 3,
+        mtimeMs: 0,
+        isLink: /\/link/.test(e.path),
+      },
     }
   })
   on('fs.read', () => ({ value: 'a\nb\n' }))
@@ -133,7 +140,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
   })
 
-  return { diffs, detected, listed, gone, branches, heads, revs, at, statusCalls }
+  return { diffs, detected, listed, gone, branches, heads, revs, at, statusCalls, gits }
 }
 
 const settle = async () => {
@@ -386,7 +393,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 
   test(`a worktree the engine will not diff is read with git (${surface})`, async ($, on) => {
-    engine(on, true)
+    const seen = engine(on, true)
     await inOther($)
     const ui = await redrawn($)
 
@@ -394,7 +401,22 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect((await ui.find({ type: 'Button', key: 'file1' }))?.text).toMatch(/A y\.ts +\+2 -0/)
     expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/A z\.bin +\+0 -0/)
     expect(await ui.find({ text: /from git/ })).toBeDefined()
+    expect(seen.gits.some(argv => argv.includes('diff-index'))).toBe(true)
+    expect(seen.gits.some(argv => argv.includes('diff'))).toBe(false)
     await ui.unmount()
+  })
+
+  test(`show_code refuses a link and shows a plain file (${surface})`, async ($, on) => {
+    engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const said: unknown[] = []
+    for (const name of ['link.ts', 'a.ts'])
+      said.push(
+        await $.tool.call({ tool: 'mcp__changes__show_code', path: `${HOME}/${name}`, line: 1 }),
+      )
+
+    expect(JSON.stringify(said)).toMatch(/Could not read .*link\.ts.*Shown in the Changes pane/)
   })
 
   test(`a refused worktree that sets git filters is not read with git (${surface})`, async ($, on) => {
