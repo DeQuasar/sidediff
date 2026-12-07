@@ -10,20 +10,13 @@ The plugin is named `changes`, so its command is `/changes`.
 
 ## Install
 
-At the prompt of a terminal session:
+Until the plugin is listed in Anthropic's plugin directory, run it from a
+clone:
 
 ```
-/plugin install changes --marketplace DeQuasar/sidediff
+git clone https://github.com/DeQuasar/sidediff
+claude --plugin-dir sidediff
 ```
-
-Answer `y` to add the marketplace, then pick a scope. From a shell:
-
-```
-claude plugin install changes --marketplace DeQuasar/sidediff
-```
-
-In the desktop app, where `/plugin` does not run: click + next to the prompt
-box, then Plugins, Add marketplace with `DeQuasar/sidediff`, then Add plugin.
 
 ## What it does
 
@@ -40,7 +33,8 @@ box, then Plugins, Add marketplace with `DeQuasar/sidediff`, then Add plugin.
 
 ## Using it
 
-The pane opens when a session starts. `/changes` opens it again and puts the
+The pane opens when a session starts. To open it only when you ask, turn off
+`open_at_start` in `/config`. Either way, `/changes` opens it and puts the
 keyboard in its search box.
 
 ### Mouse
@@ -79,18 +73,25 @@ than one worktree. It lists the session's own worktree and the ones it edited,
 not every worktree of the repository. A worktree changed only through shell
 commands does not appear.
 
-The pane keeps up with changes it did not cause. When the session moves to
-another worktree the pane goes with it, and when the worktree it shows is
-removed it returns to the session's own. The branch name is
-checked after every refresh. Files changed outside Claude, such as a save in
-your editor or another session's edits, show within about a tenth of a second.
-The plugin runs a small Node watcher for this, and falls back to Claude Code's
-file watcher (about a second and a half) when `node` isn't installed. It watches
-only the session's own checkout, and only paths git tracks outside ignored
-folders, so `node_modules`, build output and nested worktrees cost nothing. A
-new file directly in the repository's top folder shows at the next refresh. While the pane is open it also checks every few
-seconds (`watch_seconds`) whether the branch or commit changed outside Claude,
-such as a `git switch` in another terminal.
+When the session moves to another worktree the pane goes with it, and when the
+worktree it shows is removed it returns to the session's own.
+
+### Changes made outside Claude
+
+Files changed outside Claude, such as a save in your editor or another
+session's edits, show within about a tenth of a second. The plugin runs a small
+Node watcher for this, and falls back to Claude Code's file watcher (about a
+second and a half) when Node 20 or later isn't installed.
+
+The watcher covers only the session's own checkout, and only paths git tracks
+outside ignored folders, so `node_modules`, build output and nested worktrees
+cost nothing. It picks up the new set of tracked files after a commit or a
+checkout. A new untracked file directly in the repository's top folder shows
+at the next refresh.
+
+While the pane is open it also checks every few seconds (`watch_seconds`)
+whether the branch or commit changed outside Claude, such as a `git switch` in
+another terminal.
 
 ### Commands
 
@@ -109,7 +110,7 @@ Set these in `/config`, under the plugin's name.
 | --- | --- | --- |
 | `list_rows` | 8 | Files the list shows at once (3 to 30) |
 | `preview_lines` | 400 | Diff lines shown before a file is pinned (50 to 3000) |
-| `open_at_start` | true | Open the pane when a session starts |
+| `open_at_start` | true | Open the pane when a session starts; when off, `/changes` opens it |
 | `follow_edits` | true | Switch worktree when Claude edits a file in another one |
 | `watch_seconds` | 5 | How often the open pane checks whether the branch, commit or session folder changed outside Claude; 0 turns it off |
 | `cooldown_seconds` | 0.25 | The least time between refreshes caused by files changing outside Claude; a change during the gap shows when it ends (0 to 30, decimals allowed) |
@@ -174,6 +175,8 @@ line range in the pane while it explains something.
 
 - Claude Code 2.1.275 or later, in a terminal
 - Git
+- Node 20 or later, optional, for refreshes within a tenth of a second when files change
+  outside Claude
 
 ## What it reads, stores and sends
 
@@ -188,6 +191,9 @@ line range in the pane while it explains something.
   and lazy fetches switched off.
 - It runs `git branch --show-current` to name the branch and `git grep` for
   the repository search.
+- When `node` is installed it runs one `node` process per session that watches
+  the checkout's tracked files. The process reads file timestamps and sizes,
+  not contents, and exits with the session.
 - It makes no network calls.
 - It only watches. It blocks or rewrites no edit, prompt, command or tool
   call.
@@ -218,9 +224,10 @@ Biome lints and formats the TypeScript and JSON with the rules in
 `biome.json`; `npx -y @biomejs/biome@2.6.10 check --write .` applies its fixes.
 
 `claude plugin test .` runs the kit tests in `tests/changes.test.tsx`, each on
-the terminal and the desktop surface. The kit cannot press keys, so `tests/live-smoke.sh` covers the rest: it starts a real
-session in tmux, in a throwaway repository, and drives it with mouse clicks,
-wheel ticks and keys. It needs tmux and sends one Haiku prompt per run.
+the terminal and the desktop surface. The kit cannot press keys, so
+`tests/live-smoke.sh` covers the rest: it starts a real session in tmux, in a
+throwaway repository, and drives it with mouse clicks, wheel ticks, keys and
+changes made outside Claude. It needs tmux and sends one Haiku prompt per run.
 
 To run the plugin from a checkout, point `CLAUDE_CODE_PLUGIN_DIRS` at the folder
 or start Claude Code with `claude --plugin-dir <folder>`.

@@ -35,8 +35,15 @@ const file = (path: string, isStatOnly: boolean | undefined) => ({
 
 function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const diffs: Diffed[] = []
-  const fast: { hasNode: boolean; numstat?: string; line?: string; spawns: string[] } = {
+  const fast: {
+    hasNode: boolean
+    root?: string
+    numstat?: string
+    line?: string
+    spawns: string[]
+  } = {
     hasNode: false,
+    root: '/plugin',
     spawns: [],
   }
   const detected: string[] = []
@@ -54,7 +61,12 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   }
   on('command.register', () => ({ value: { command: 'changes' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__changes__show_code' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const opened: string[] = []
+  on('ui.open', (_, e) => {
+    opened.push(e.id)
+
+    return { value: { isPlaced: true } }
+  })
   on('ui.panes', () => ({
     value: [{ id: 'changes', title: 'Changes', isShown: true, isFocused: true, isPlaced: true }],
   }))
@@ -66,6 +78,12 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('classic.SessionStart', () => (lower.length > 0 ? { watchPaths: [...lower] } : {}))
   on('classic.FileChanged', () => ({}))
   on('tool.call', () => ({ result: {} }))
+  on('process.hookEnv', () => ({
+    value: (fast.root === undefined ? {} : { CLAUDE_PLUGIN_ROOT: fast.root }) as Record<
+      string,
+      string
+    >,
+  }))
   on('process.spawn', async function* (_, e) {
     fast.spawns.push(e.argv.slice(0, 2).join(' '))
     const line = fast.spawns.length === 1 ? fast.line : undefined
@@ -191,6 +209,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     gits,
     lower,
     fast,
+    opened,
   }
 }
 
@@ -200,6 +219,36 @@ const settle = async () => {
 
 for (const surface of ['terminal', 'desktop'] as const) {
   const pane = { ...PANE, surface }
+
+  test(`the pane opens when a session starts (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+
+    expect(seen.opened).toContain('changes')
+  })
+
+  test(
+    `with open_at_start off, only /changes opens the pane (${surface})`,
+    { options: { open_at_start: false } },
+    async ($, on) => {
+      const clock = mock.clock(on)
+      const seen = engine(on)
+      await $.session.start({ cwd: HOME, surface, isInteractive: true })
+      await clock.settle()
+      expect(seen.opened).toEqual([])
+      await $.command.run({
+        command: 'changes',
+        args: '',
+        origin: { kind: 'composer' },
+        presentation: { isFullscreen: false, columns: 80 },
+      })
+      await clock.settle()
+
+      expect(seen.opened).toContain('changes')
+    },
+  )
 
   test(`the session folder is detected by its absolute path and its files listed (${surface})`, async ($, on) => {
     const seen = engine(on)
@@ -349,8 +398,21 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.start({ cwd: HOME, surface, isInteractive: true })
     await clock.settle()
 
-    expect(seen.fast.spawns[0]).toBe('node -e')
+    expect(seen.fast.spawns[0]).toBe('node /plugin/hooks/watch.cjs')
     expect(seen.diffs.some(d => d.paths?.includes('b.ts'))).toBe(true)
+  })
+
+  test(`with no plugin root, Claude Code's watcher is used instead (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.fast.hasNode = true
+    seen.fast.root = undefined
+    const heard = await $.classic.SessionStart({ source: 'startup', cwd: HOME })
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+
+    expect(heard.watchPaths).toContain(`${HOME}/a.ts`)
+    expect(seen.fast.spawns).toEqual([])
   })
 
   test(`without node, no watcher is started (${surface})`, async ($, on) => {
