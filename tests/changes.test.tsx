@@ -38,7 +38,13 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const branches: Record<string, string> = {}
   const heads: Record<string, string> = {}
   const revs: string[] = []
-  const at = { cwd: HOME, hasStatus: true }
+  const at = {
+    cwd: HOME,
+    hasStatus: true,
+    tree: null as string | null,
+    mtime: 0,
+    isFiltered: false,
+  }
   const statusCalls: { argv: string[]; env?: Record<string, string> }[] = []
   const gits: string[][] = []
   const listed: Record<string, string[]> = {
@@ -67,6 +73,10 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
 
       return said(heads[e.init?.cwd ?? ''] ?? 'aaa\nmain\n')
     }
+    if (e.argv[0] === 'git' && e.argv.includes('config') && at.isFiltered)
+      return said('filter.x.clean sh\n')
+    if (e.argv[0] === 'git' && e.argv.includes('--porcelain=v1'))
+      return at.tree === null ? said('', 1) : said(at.tree)
     if (e.argv[0] === 'git' && e.argv.includes('--name-status')) {
       statusCalls.push({ argv: [...e.argv], env: e.init?.env })
       if (!at.hasStatus || e.init?.cwd !== HOME) return said('', 1)
@@ -100,7 +110,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
       value: {
         kind,
         size: e.path.endsWith('z.bin') ? 5_000_000 : 3,
-        mtimeMs: 0,
+        mtimeMs: at.mtime,
         isLink: /\/link/.test(e.path),
       },
     }
@@ -480,6 +490,109 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.advance(5000)
 
     expect(seen.diffs.length).toBeGreaterThan(before)
+  })
+
+  test(`a file edited outside Claude refreshes the open pane without git status (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.at.tree = ' M a.ts\0'
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    await clock.advance(5000)
+    const before = seen.diffs.length
+    const statuses = seen.gits.filter(argv => argv.includes('--porcelain=v1')).length
+    seen.at.mtime = Date.now() + 1_000_000
+    await clock.advance(5000)
+
+    expect(seen.diffs.length).toBeGreaterThan(before)
+    expect(seen.gits.filter(argv => argv.includes('--porcelain=v1')).length).toBe(statuses + 1)
+  })
+
+  test(`a file created outside Claude shows by the next git status (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.at.tree = ' M a.ts\0'
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    const before = seen.diffs.length
+    seen.at.mtime = Date.now() + 1_000_000
+    seen.at.tree = ' M a.ts\0?? new.ts\0'
+    for (let tick = 0; tick < 3; tick += 1) await clock.advance(5000)
+
+    expect(seen.diffs.length).toBeGreaterThan(before)
+  })
+
+  test(`git status runs on every third check while nothing changes (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.at.tree = ' M a.ts\0'
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    const statuses = seen.gits.filter(argv => argv.includes('--porcelain=v1')).length
+    const before = seen.diffs.length
+    for (let tick = 0; tick < 6; tick += 1) await clock.advance(5000)
+
+    expect(seen.gits.filter(argv => argv.includes('--porcelain=v1')).length - statuses).toBe(2)
+    expect(seen.diffs.length).toBe(before)
+  })
+
+  test(`a failing git status is still only tried on every third check (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    const statuses = seen.gits.filter(argv => argv.includes('--porcelain=v1')).length
+    for (let tick = 0; tick < 6; tick += 1) await clock.advance(5000)
+
+    expect(seen.gits.filter(argv => argv.includes('--porcelain=v1')).length - statuses).toBe(2)
+  })
+
+  test(`an edit Claude made is not refreshed a second time by the check (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.at.tree = ' M a.ts\0'
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    seen.at.mtime = Date.now() - 1
+    await $.tool.call({ tool: 'Edit', file_path: `${HOME}/a.ts`, old_string: 'a', new_string: 'b' })
+    await clock.settle()
+    const before = seen.diffs.length
+    for (let tick = 0; tick < 3; tick += 1) await clock.advance(5000)
+
+    expect(seen.diffs.length).toBe(before)
+  })
+
+  test(`a git filter added later stops the git status checks (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.at.tree = ' M a.ts\0'
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    seen.at.isFiltered = true
+    for (let tick = 0; tick < 12; tick += 1) await clock.advance(5000)
+    const statuses = seen.gits.filter(argv => argv.includes('--porcelain=v1')).length
+    for (let tick = 0; tick < 6; tick += 1) await clock.advance(5000)
+
+    expect(seen.gits.filter(argv => argv.includes('--porcelain=v1')).length).toBe(statuses)
+  })
+
+  test(`a checkout with git filters is not polled with git status (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.at.isFiltered = true
+    seen.at.tree = ' M a.ts\0'
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    await clock.advance(5000)
+
+    expect(seen.gits.some(argv => argv.includes('--porcelain=v1'))).toBe(false)
   })
 
   test(`a new session restarts the outside check instead of adding a second one (${surface})`, async ($, on) => {

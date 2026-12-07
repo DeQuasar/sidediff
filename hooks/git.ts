@@ -34,10 +34,25 @@ const BRANCH_NAME = /^(?!-)[\w./-]+$/
 const refused = new Set<string>()
 const mains = new Map<string, string | null>()
 const diffed = new Set<string>()
+const filtered = new Map<string, boolean>()
 
 export function forgetRefusals(): void {
   refused.clear()
   mains.clear()
+  filtered.clear()
+}
+
+export function forgetFilters(cwd: string): void {
+  filtered.delete(cwd)
+}
+
+export async function isFiltered($: EngineInterface, cwd: string): Promise<boolean> {
+  const known = filtered.get(cwd)
+  if (known !== undefined) return known
+  const is = await hasFilters($, cwd).catch(() => true)
+  filtered.set(cwd, is)
+
+  return is
 }
 
 export async function git(

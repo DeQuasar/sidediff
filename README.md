@@ -83,8 +83,10 @@ The pane keeps up with changes it did not cause. When the session moves to
 another worktree the pane goes with it, and when the worktree it shows is
 removed it returns to the session's own. The branch name is
 checked after every refresh. While the pane is open it also checks every few
-seconds (`watch_seconds`) whether the branch or commit changed outside Claude,
-such as a `git switch` in another terminal.
+seconds (`watch_seconds`) whether the branch, commit or changed files moved
+outside Claude, such as a `git switch` in another terminal or a save in your
+editor. The check is a local `git status` that never fetches or takes a lock,
+and it backs off on large repositories.
 
 ### Commands
 
@@ -105,7 +107,7 @@ Set these in `/config`, under the plugin's name.
 | `preview_lines` | 400 | Diff lines shown before a file is pinned (50 to 3000) |
 | `open_at_start` | true | Open the pane when a session starts |
 | `follow_edits` | true | Switch worktree when Claude edits a file in another one |
-| `watch_seconds` | 5 | How often the open pane checks whether the branch, commit or session folder changed outside Claude; 0 turns it off |
+| `watch_seconds` | 5 | How often the open pane checks whether the branch, commit, changed files or session folder changed outside Claude; 0 turns it off |
 | `list_ends` | `wrap` | What ↑↓ do at the ends of the file list: `wrap` to the other end, `stop`, or `leave` to move on to the search box or the code |
 | `base` | `auto` | `auto`: uncommitted changes, or the whole branch when there are none. `head`: always uncommitted. `default`: always the whole branch |
 
