@@ -17,7 +17,7 @@ import {
 import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
 import type { Found } from './git'
-import { diffOf, forgetFilters, git, isFiltered, readPlain } from './git'
+import { diffOf, git, readPlain } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
 import {
@@ -47,21 +47,13 @@ let touchedPath: string | undefined
 let asked = 0
 let lastHome: string | undefined
 let watching: Timer | undefined
-type Tree = { status: string; stamps: Map<string, string> }
-let seen: { cwd: string; root: string; head: string; tree: Tree | null } | undefined
-let isPolling = false
-let restTicks = 0
-let ticks = 0
-let listedAt = 0
-const freshAt = new Map<string, number>()
-const STATTED = 200
-const SLOW_SHARE = 5
-const STATUS_EVERY = 3
-const FILTERS_EVERY = 12
-const BURST = 4
-const REFILL_EVERY = 3
-let tokens = BURST
-let isOwed = false
+let seen: { cwd: string; root: string; head: string } | undefined
+const pending = new Set<string>()
+let isBranchy = false
+let flushing: Timer | undefined
+let coolUntil = 0
+const DEBOUNCE_MS = 750
+const COOLDOWN_MS = 5000
 
 export function touch(path: string): void {
   touchedPath = path
@@ -231,7 +223,6 @@ async function loadOne(
   rel: string,
 ): Promise<boolean> {
   useCache(copy, 'head')
-  freshAt.set(`${copy.root}/${rel}`, Date.now())
   const one = await diffOf(
     $,
     {
@@ -307,8 +298,6 @@ async function loadAll(
   rel: string | undefined,
 ): Promise<void> {
   let base: ChangesBase = settings.base === 'default' ? 'default' : 'head'
-  listedAt = Date.now()
-  freshAt.clear()
   let diff = await diffOf(
     $,
     {
@@ -462,125 +451,62 @@ async function load($: EngineInterface, why: string): Promise<void> {
   await loadAll($, at, rel)
 }
 
-async function stampsOf(
-  $: EngineInterface,
-  root: string,
-  paths: readonly string[],
-): Promise<Map<string, string>> {
-  const stamps = await Promise.all(
-    paths.map(path =>
-      $.fs.stat(`${root}/${path}`).then(
-        at => `${at.size}:${at.mtimeMs}`,
-        () => '-',
-      ),
-    ),
-  )
-
-  return new Map(paths.map((path, at) => [path, stamps[at] ?? '-']))
-}
-
-async function treeOf($: EngineInterface, root: string): Promise<Tree | null> {
-  if (root === '') return null
-  if (ticks % FILTERS_EVERY === 0) forgetFilters(root)
-  if (await isFiltered($, root)) return null
-  const [changed, staged, others] = await Promise.all(
-    [
-      ['diff-files', '--name-status', '-z', '--no-renames', '--ignore-submodules=dirty'],
-      ['diff-index', '--cached', '--name-status', '-z', '--no-renames', 'HEAD'],
-      ['ls-files', '--others', '--exclude-standard', '-z'],
-    ].map(args => git($, root, args).catch(() => null)),
-  )
-  if (changed == null || others == null) return null
-  const named = (text: string): string[] =>
-    text
-      .split('\0')
-      .filter((_, at) => at % 2 === 1)
-      .filter(path => path !== '')
-  const status = `${changed}\n${staged ?? ''}\n${others}`
-  const paths = [
-    ...new Set([
-      ...named(changed),
-      ...named(staged ?? ''),
-      ...others.split('\0').filter(path => path !== ''),
-    ]),
-  ].slice(0, STATTED)
-
-  return { status, stamps: await stampsOf($, root, paths) }
-}
-
-const sameStamps = (a: Map<string, string>, b: Map<string, string>): boolean =>
-  a.size === b.size && [...a].every(([path, stamp]) => b.get(path) === stamp)
-
-function isNews(root: string, before: Tree, after: Tree): boolean {
-  if ([...before.stamps.keys()].some(path => !after.stamps.has(path))) return true
-  for (const [path, stamp] of after.stamps) {
-    if (before.stamps.get(path) === stamp) continue
-    const mtime = Number(stamp.split(':')[1])
-    if (!Number.isFinite(mtime)) return true
-    if (mtime >= Math.max(listedAt, freshAt.get(`${root}/${path}`) ?? 0)) return true
-  }
-
-  return false
-}
-
 async function poll($: EngineInterface): Promise<void> {
-  if (restTicks > 0) {
-    restTicks -= 1
+  if (isBusy || !(await isOpen($))) return
+  const v = await read($, view)
+  if (v.isDemo) return
+  const root = v.copy?.root ?? ''
+  const head =
+    root === ''
+      ? ''
+      : ((await git($, root, ['rev-parse', 'HEAD', '--abbrev-ref', 'HEAD']).catch(() => null)) ??
+        '')
+  const cwd = await $.session.cwd()
+  const before = seen
+  seen = { cwd, root, head }
+  if (before === undefined) return
+  const isOutside = before.root === root ? before.head !== head : head === ''
+  if (before.cwd !== cwd || isOutside) await refresh($, false, 'watch')
+}
+
+function isBranchFile(path: string): boolean {
+  return /\/HEAD$|\/packed-refs$|\/refs\//.test(path)
+}
+
+export async function noticed($: EngineInterface, path: string): Promise<void> {
+  const v = await read($, view)
+  const root = v.copy?.root
+  if (root === undefined || v.isDemo) return
+  const at = path.indexOf('/.git/')
+  if (at !== -1) {
+    if (!isBranchFile(path.slice(at))) return
+    isBranchy = true
+  } else if (path.startsWith(`${root}/`)) pending.add(path)
+  else return
+  if (flushing === undefined) arm($, DEBOUNCE_MS)
+}
+
+function arm($: EngineInterface, ms: number): void {
+  flushing = $.clock.after(ms, () => void flush($).catch(() => undefined))
+}
+
+async function flush($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  if (now < coolUntil) {
+    arm($, coolUntil - now)
 
     return
   }
-  if (isPolling || isBusy || !(await isOpen($))) return
-  isPolling = true
-  ticks += 1
-  const began = Date.now()
-  let took = 0
-  try {
-    const v = await read($, view)
-    if (v.isDemo) return
-    const root = v.copy?.root ?? ''
-    const head =
-      root === ''
-        ? ''
-        : ((await git($, root, ['rev-parse', 'HEAD', '--abbrev-ref', 'HEAD']).catch(() => null)) ??
-          '')
-    const cwd = await $.session.cwd()
-    const before = seen
-    const known = before?.root === root ? before.tree : null
-    let tree = known
-    const stamps = known ? await stampsOf($, root, [...known.stamps.keys()]) : null
-    const isStatusDue =
-      before === undefined ||
-      before.root !== root ||
-      ticks % STATUS_EVERY === 0 ||
-      (known !== null && stamps !== null && !sameStamps(known.stamps, stamps))
-    took = Date.now() - began
-    if (isStatusDue) {
-      const statusBegan = Date.now()
-      tree = await treeOf($, root)
-      took += Date.now() - statusBegan
-    }
-    seen = { cwd, root, head, tree }
-    if (before === undefined) return
-    const isOutside = before.root === root ? before.head !== head : head === ''
-    const isEdited =
-      known !== null &&
-      tree !== null &&
-      (known.status !== tree.status || !sameStamps(known.stamps, tree.stamps)) &&
-      isNews(root, known, tree)
-    if (ticks % REFILL_EVERY === 0) tokens = Math.min(BURST, tokens + 1)
-    if (!(before.cwd !== cwd || isOutside || isEdited || isOwed)) return
-    if (tokens < 1) {
-      isOwed = true
-
-      return
-    }
-    tokens -= 1
-    isOwed = false
-    await refresh($, false, 'watch')
-  } finally {
-    isPolling = false
-    restTicks = Math.min(12, Math.floor((took * SLOW_SHARE) / (settings.watchSeconds * 1000)))
-  }
+  flushing = undefined
+  const paths = [...pending]
+  const isBranch = isBranchy
+  pending.clear()
+  isBranchy = false
+  if (paths.length === 0 && !isBranch) return
+  coolUntil = now + COOLDOWN_MS
+  if (paths.length === 1 && !isBranch && paths[0] !== undefined) touch(paths[0])
+  await refresh($, false, 'file')
+  if (isBranch) void loadBranch($)
 }
 
 export function watch($: EngineInterface, isRestart = false): void {
@@ -588,10 +514,6 @@ export function watch($: EngineInterface, isRestart = false): void {
   watching?.cancel()
   watching = undefined
   seen = undefined
-  restTicks = 0
-  ticks = 0
-  tokens = BURST
-  isOwed = false
   if (settings.watchSeconds <= 0) return
   try {
     watching = $.clock.every(

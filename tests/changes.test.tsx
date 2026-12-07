@@ -40,14 +40,8 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const branches: Record<string, string> = {}
   const heads: Record<string, string> = {}
   const revs: string[] = []
-  const at = {
-    cwd: HOME,
-    hasStatus: true,
-    tree: null as string | null,
-    others: '',
-    mtime: 0,
-    isFiltered: false,
-  }
+  const lower: string[] = []
+  const at = { cwd: HOME, hasStatus: true }
   const statusCalls: { argv: string[]; env?: Record<string, string> }[] = []
   const gits: string[][] = []
   const listed: Record<string, string[]> = {
@@ -65,6 +59,8 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('ui.log', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: at.cwd }))
+  on('classic.SessionStart', () => (lower.length > 0 ? { watchPaths: [...lower] } : {}))
+  on('classic.FileChanged', () => ({}))
   on('tool.call', () => ({ result: {} }))
   on('process.run', (_, e) => {
     const said = (stdout: string, exitCode = 0) => ({
@@ -82,13 +78,6 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
           ? 'diff --git a/lost.ts b/lost.ts\n--- a/lost.ts\n+++ b/lost.ts\n@@ -1,1 +1,2 @@\n line\n+from our own git\n'
           : '',
       )
-    if (e.argv[0] === 'git' && e.argv.includes('config') && at.isFiltered)
-      return said('filter.x.clean sh\n')
-    if (e.argv[0] === 'git' && e.init?.cwd === HOME && e.argv.includes('diff-files'))
-      return at.tree === null ? said('', 1) : said(at.tree)
-    if (e.argv[0] === 'git' && e.init?.cwd === HOME && e.argv.includes('--cached')) return said('')
-    if (e.argv[0] === 'git' && e.init?.cwd === HOME && e.argv.includes('--others'))
-      return at.tree === null ? said('', 1) : said(at.others)
     if (e.argv[0] === 'git' && e.argv.includes('--name-status')) {
       statusCalls.push({ argv: [...e.argv], env: e.init?.env })
       if (!at.hasStatus || e.init?.cwd !== HOME) return said('', 1)
@@ -122,7 +111,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
       value: {
         kind,
         size: e.path.endsWith('z.bin') ? 5_000_000 : 3,
-        mtimeMs: at.mtime,
+        mtimeMs: 0,
         isLink: /\/link/.test(e.path),
       },
     }
@@ -162,7 +151,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
   })
 
-  return { diffs, detected, listed, gone, branches, heads, revs, at, statusCalls, gits }
+  return { diffs, detected, listed, gone, branches, heads, revs, at, statusCalls, gits, lower }
 }
 
 const settle = async () => {
@@ -197,6 +186,91 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await redraw.find({ text: /No text diff/ })).toBeUndefined()
     expect(seen.gits.some(argv => argv.includes('-p') && argv.includes('lost.ts'))).toBe(true)
     await redraw.unmount()
+  })
+
+  test(`the session watches its repository and keeps paths other hooks watch (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.lower.push('/elsewhere/.envrc')
+    const heard = await $.classic.SessionStart({ source: 'startup', cwd: HOME })
+
+    expect(heard.watchPaths).toContain(HOME)
+    expect(heard.watchPaths).toContain('/elsewhere/.envrc')
+  })
+
+  test(`a file changed outside Claude refreshes that file after a pause (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    const before = seen.diffs.length
+    await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
+    await clock.settle()
+    expect(seen.diffs.length).toBe(before)
+    await clock.advance(1000)
+
+    expect(seen.diffs.slice(before).some(d => d.paths?.includes('b.ts'))).toBe(true)
+  })
+
+  test(`a burst of file changes makes one full refresh (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    const before = seen.diffs.length
+    for (const name of ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'])
+      await $.classic.FileChanged({ file_path: `${HOME}/${name}`, event: 'change' })
+    await clock.advance(1000)
+    const listed = seen.diffs
+      .slice(before)
+      .filter(d => d.isStatOnly === true && d.paths === undefined)
+
+    expect(listed.length).toBe(1)
+  })
+
+  test(`git's own index and objects are ignored but a new HEAD refreshes (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    const before = seen.diffs.length
+    await $.classic.FileChanged({ file_path: `${HOME}/.git/index`, event: 'change' })
+    await $.classic.FileChanged({ file_path: `${HOME}/.git/objects/ab/cdef`, event: 'add' })
+    await clock.advance(1000)
+    expect(seen.diffs.length).toBe(before)
+    await $.classic.FileChanged({ file_path: `${HOME}/.git/HEAD`, event: 'change' })
+    await clock.advance(1000)
+
+    expect(seen.diffs.length).toBeGreaterThan(before)
+  })
+
+  test(`a change outside the shown repository is ignored (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    const before = seen.diffs.length
+    await $.classic.FileChanged({ file_path: '/somewhere/else.ts', event: 'change' })
+    await clock.advance(1000)
+
+    expect(seen.diffs.length).toBe(before)
+  })
+
+  test(`a change during the cooldown waits for it to end, then refreshes (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    const start = seen.diffs.length
+    await $.classic.FileChanged({ file_path: `${HOME}/a.ts`, event: 'change' })
+    await clock.advance(1000)
+    const first = seen.diffs.length
+    expect(first).toBeGreaterThan(start)
+    await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
+    await clock.advance(2000)
+    expect(seen.diffs.length).toBe(first)
+    await clock.advance(3000)
+
+    expect(seen.diffs.slice(first).some(d => d.paths?.includes('b.ts'))).toBe(true)
   })
 
   test(`a second visit to a file asks for no diff (${surface})`, async ($, on) => {
@@ -517,134 +591,6 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.advance(5000)
 
     expect(seen.diffs.length).toBeGreaterThan(before)
-  })
-
-  test(`a file edited outside Claude refreshes the open pane without a git scan (${surface})`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = engine(on)
-    seen.at.tree = 'M\0a.ts\0'
-    await $.session.start({ cwd: HOME, surface, isInteractive: true })
-    await clock.settle()
-    await clock.advance(5000)
-    await clock.advance(5000)
-    const before = seen.diffs.length
-    const statuses = seen.gits.filter(argv => argv.includes('diff-files')).length
-    seen.at.mtime = Date.now() + 1_000_000
-    await clock.advance(5000)
-
-    expect(seen.diffs.length).toBeGreaterThan(before)
-    expect(seen.gits.filter(argv => argv.includes('diff-files')).length).toBe(statuses + 1)
-  })
-
-  test(`a file created outside Claude shows by the next git scan (${surface})`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = engine(on)
-    seen.at.tree = 'M\0a.ts\0'
-    await $.session.start({ cwd: HOME, surface, isInteractive: true })
-    await clock.settle()
-    await clock.advance(5000)
-    const before = seen.diffs.length
-    seen.at.mtime = Date.now() + 1_000_000
-    seen.at.tree = 'M\0a.ts\0'
-    seen.at.others = 'new.ts\0'
-    for (let tick = 0; tick < 3; tick += 1) await clock.advance(5000)
-
-    expect(seen.diffs.length).toBeGreaterThan(before)
-  })
-
-  test(`the git scan runs on every third check while nothing changes (${surface})`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = engine(on)
-    seen.at.tree = 'M\0a.ts\0'
-    await $.session.start({ cwd: HOME, surface, isInteractive: true })
-    await clock.settle()
-    await clock.advance(5000)
-    const statuses = seen.gits.filter(argv => argv.includes('diff-files')).length
-    const before = seen.diffs.length
-    for (let tick = 0; tick < 6; tick += 1) await clock.advance(5000)
-
-    expect(seen.gits.filter(argv => argv.includes('diff-files')).length - statuses).toBe(2)
-    expect(seen.diffs.length).toBe(before)
-  })
-
-  test(`a failing git scan is still only tried on every third check (${surface})`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = engine(on)
-    await $.session.start({ cwd: HOME, surface, isInteractive: true })
-    await clock.settle()
-    await clock.advance(5000)
-    const statuses = seen.gits.filter(argv => argv.includes('diff-files')).length
-    for (let tick = 0; tick < 6; tick += 1) await clock.advance(5000)
-
-    expect(seen.gits.filter(argv => argv.includes('diff-files')).length - statuses).toBe(2)
-  })
-
-  test(`outside edits on every check refresh at most four times, then once per third check (${surface})`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = engine(on)
-    seen.at.tree = 'M\0a.ts\0'
-    await $.session.start({ cwd: HOME, surface, isInteractive: true })
-    await clock.settle()
-    await clock.advance(5000)
-    const listings = () => seen.diffs.filter(d => d.isStatOnly === true).length
-    const before = listings()
-    for (let tick = 0; tick < 12; tick += 1) {
-      seen.at.mtime = Date.now() + 1_000_000 + tick
-      await clock.advance(5000)
-    }
-    const during = listings() - before
-    expect(during).toBeGreaterThanOrEqual(4)
-    expect(during).toBeLessThanOrEqual(8)
-    for (let tick = 0; tick < 3; tick += 1) await clock.advance(5000)
-    const owed = listings() - before - during
-    for (let tick = 0; tick < 6; tick += 1) await clock.advance(5000)
-
-    expect(owed).toBe(1)
-    expect(listings() - before - during).toBe(1)
-  })
-
-  test(`an edit Claude made is not refreshed a second time by the check (${surface})`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = engine(on)
-    seen.at.tree = 'M\0a.ts\0'
-    await $.session.start({ cwd: HOME, surface, isInteractive: true })
-    await clock.settle()
-    await clock.advance(5000)
-    seen.at.mtime = Date.now() - 1
-    await $.tool.call({ tool: 'Edit', file_path: `${HOME}/a.ts`, old_string: 'a', new_string: 'b' })
-    await clock.settle()
-    const before = seen.diffs.length
-    for (let tick = 0; tick < 3; tick += 1) await clock.advance(5000)
-
-    expect(seen.diffs.length).toBe(before)
-  })
-
-  test(`a git filter added later stops the git scans (${surface})`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = engine(on)
-    seen.at.tree = 'M\0a.ts\0'
-    await $.session.start({ cwd: HOME, surface, isInteractive: true })
-    await clock.settle()
-    await clock.advance(5000)
-    seen.at.isFiltered = true
-    for (let tick = 0; tick < 12; tick += 1) await clock.advance(5000)
-    const statuses = seen.gits.filter(argv => argv.includes('diff-files')).length
-    for (let tick = 0; tick < 6; tick += 1) await clock.advance(5000)
-
-    expect(seen.gits.filter(argv => argv.includes('diff-files')).length).toBe(statuses)
-  })
-
-  test(`a checkout with git filters is not scanned by the check (${surface})`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = engine(on)
-    seen.at.isFiltered = true
-    seen.at.tree = 'M\0a.ts\0'
-    await $.session.start({ cwd: HOME, surface, isInteractive: true })
-    await clock.settle()
-    await clock.advance(5000)
-    await clock.advance(5000)
-
-    expect(seen.gits.some(argv => argv.includes('diff-files'))).toBe(false)
   })
 
   test(`a new session restarts the outside check instead of adding a second one (${surface})`, async ($, on) => {

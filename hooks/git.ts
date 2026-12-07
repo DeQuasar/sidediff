@@ -43,10 +43,6 @@ export function forgetRefusals(): void {
   filtered.clear()
 }
 
-export function forgetFilters(cwd: string): void {
-  filtered.delete(cwd)
-}
-
 export async function isFiltered($: EngineInterface, cwd: string): Promise<boolean> {
   const known = filtered.get(cwd)
   if (known !== undefined) return known

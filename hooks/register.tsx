@@ -1,4 +1,4 @@
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 import { atom, read, update } from 'claude-code'
 
 import type { ChangesListing, ChangesView } from '../types'
@@ -20,7 +20,7 @@ import {
   ROW_KEY,
 } from './keys'
 import { drawPane, list } from './pane'
-import { refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
+import { noticed, refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
 import { CODE, INITIAL, PANE, settings, TITLE, visible } from './store'
 
@@ -32,12 +32,19 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
 })
 
 const TOOL = 'mcp__changes__show_code'
+
 const WATCHED = new Set(['Edit', 'Write', 'NotebookEdit', 'Bash'])
 
 function setting(value: unknown, fallback: number, min: number, max: number): number {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.min(max, Math.max(min, Math.round(value)))
     : fallback
+}
+
+async function rootOf($: EngineInterface, cwd: string): Promise<string | null> {
+  const found = await $.vcs.detect({ path: cwd }).catch(() => null)
+
+  return found ? (found.mainRoot ?? found.root) : null
 }
 
 export const register: Register = (on, options) => {
@@ -114,6 +121,20 @@ export const register: Register = (on, options) => {
 
     return next(e)
   })
+
+  on('classic.SessionStart', async ($, e, next) => {
+    const heard = await next(e)
+    const root = await rootOf($, e.cwd)
+    if (root === null) return heard
+
+    return { ...heard, watchPaths: [...new Set([...(heard.watchPaths ?? []), root])] }
+  }).catch((_$, e, next) => next(e))
+
+  on('classic.FileChanged', async ($, e, next) => {
+    void noticed($, e.file_path).catch(() => undefined)
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
 
   on('command.run', { command: 'changes' }, async ($, e) => {
     const arg = e.args.trim()
