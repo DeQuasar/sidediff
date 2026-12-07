@@ -58,6 +58,10 @@ const STATTED = 200
 const SLOW_SHARE = 5
 const STATUS_EVERY = 3
 const FILTERS_EVERY = 12
+const BURST = 4
+const REFILL_EVERY = 3
+let tokens = BURST
+let isOwed = false
 
 export function touch(path: string): void {
   touchedPath = path
@@ -563,7 +567,16 @@ async function poll($: EngineInterface): Promise<void> {
       tree !== null &&
       (known.status !== tree.status || !sameStamps(known.stamps, tree.stamps)) &&
       isNews(root, known, tree)
-    if (before.cwd !== cwd || isOutside || isEdited) await refresh($, false, 'watch')
+    if (ticks % REFILL_EVERY === 0) tokens = Math.min(BURST, tokens + 1)
+    if (!(before.cwd !== cwd || isOutside || isEdited || isOwed)) return
+    if (tokens < 1) {
+      isOwed = true
+
+      return
+    }
+    tokens -= 1
+    isOwed = false
+    await refresh($, false, 'watch')
   } finally {
     isPolling = false
     restTicks = Math.min(12, Math.floor((took * SLOW_SHARE) / (settings.watchSeconds * 1000)))
@@ -577,6 +590,8 @@ export function watch($: EngineInterface, isRestart = false): void {
   seen = undefined
   restTicks = 0
   ticks = 0
+  tokens = BURST
+  isOwed = false
   if (settings.watchSeconds <= 0) return
   try {
     watching = $.clock.every(

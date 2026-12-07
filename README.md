@@ -86,8 +86,9 @@ checked after every refresh. While the pane is open it also checks every few
 seconds (`watch_seconds`) whether the branch, commit or changed files moved
 outside Claude, such as a `git switch` in another terminal or a save in your
 editor. The check compares file times and sizes through local git commands that
-never read file contents, fetch or take a lock, and it backs off on large
-repositories.
+never read file contents, fetch or take a lock. It backs off on large
+repositories and refreshes on its own at most about four times a minute, which
+also limits how often other plugins hooked into the pane are called.
 
 ### Commands
 

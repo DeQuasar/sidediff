@@ -556,6 +556,30 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(seen.gits.filter(argv => argv.includes('diff-files')).length - statuses).toBe(2)
   })
 
+  test(`outside edits on every check refresh at most four times, then once per third check (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.at.tree = 'M\0a.ts\0'
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(5000)
+    const listings = () => seen.diffs.filter(d => d.isStatOnly === true).length
+    const before = listings()
+    for (let tick = 0; tick < 12; tick += 1) {
+      seen.at.mtime = Date.now() + 1_000_000 + tick
+      await clock.advance(5000)
+    }
+    const during = listings() - before
+    expect(during).toBeGreaterThanOrEqual(4)
+    expect(during).toBeLessThanOrEqual(8)
+    for (let tick = 0; tick < 3; tick += 1) await clock.advance(5000)
+    const owed = listings() - before - during
+    for (let tick = 0; tick < 6; tick += 1) await clock.advance(5000)
+
+    expect(owed).toBe(1)
+    expect(listings() - before - during).toBe(1)
+  })
+
   test(`an edit Claude made is not refreshed a second time by the check (${surface})`, async ($, on) => {
     const clock = mock.clock(on)
     const seen = engine(on)
