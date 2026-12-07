@@ -177,7 +177,7 @@ export const register: Register = (on, options) => {
         }),
       )
       await $.ui.open({ id: PANE, title: TITLE, focus: true })
-      void $.ui.focus({ requestId: PANE, key: 'search' })
+      void $.ui.focus({ requestId: PANE, key: 'search' }).catch(() => undefined)
 
       return {
         text: 'Changes pane is showing sample data. Run /changes to go back to real changes.',
@@ -187,7 +187,7 @@ export const register: Register = (on, options) => {
     forgetRefusals()
     await update($, view, v => (v.isDemo ? { ...v, isDemo: false } : v))
     await $.ui.open({ id: PANE, title: TITLE, focus: true })
-    void $.ui.focus({ requestId: PANE, key: 'search' })
+    void $.ui.focus({ requestId: PANE, key: 'search' }).catch(() => undefined)
     void refresh($, true, 'command')
     void loadBranch($)
 

@@ -54,12 +54,17 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   }
   on('command.register', () => ({ value: { command: 'changes' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__changes__show_code' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const opened: string[] = []
+  on('ui.open', (_, e) => {
+    opened.push(e.id)
+
+    return { value: { isPlaced: true } }
+  })
   on('ui.panes', () => ({
     value: [{ id: 'changes', title: 'Changes', isShown: true, isFocused: true, isPlaced: true }],
   }))
   on('ui.scroll', () => ({}))
-  on('ui.focus', () => ({}))
+  on('ui.focus', () => ({ value: {} }))
   on('ui.log', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: at.cwd }))
@@ -191,6 +196,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     gits,
     lower,
     fast,
+    opened,
   }
 }
 
@@ -200,6 +206,31 @@ const settle = async () => {
 
 for (const surface of ['terminal', 'desktop'] as const) {
   const pane = { ...PANE, surface }
+
+  test(`the pane opens when a session starts (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+
+    expect(seen.opened).toContain('changes')
+  })
+
+  test(
+    `with open_at_start off, only /changes opens the pane (${surface})`,
+    { options: { open_at_start: false } },
+    async ($, on) => {
+      const clock = mock.clock(on)
+      const seen = engine(on)
+      await $.session.start({ cwd: HOME, surface, isInteractive: true })
+      await clock.settle()
+      expect(seen.opened).toEqual([])
+      await $.command.run({ command: 'changes', args: '' })
+      await clock.settle()
+
+      expect(seen.opened).toContain('changes')
+    },
+  )
 
   test(`the session folder is detected by its absolute path and its files listed (${surface})`, async ($, on) => {
     const seen = engine(on)
