@@ -102,6 +102,15 @@ check 'a commit made outside Claude shows without a prompt' has 3 'whole branch'
 printf 'made outside\n' > "$WORK/repo/m.txt"
 await 'm.txt' 40
 check 'a file created outside Claude shows without a prompt' eval 'pane | grep -q "m.txt"'
+git -C "$WORK/repo" add m.txt
+git -C "$WORK/repo" -c user.name=smoke -c user.email=smoke@example.com commit -qm m
+sleep 7
+echo 'edited outside' >> "$WORK/repo/m.txt"
+await 'edited outside' 20
+check 'a file the watcher started without is watched after a commit adds it' eval 'pane | grep -q "edited outside"'
+top=$(tmux display -p -t $S '#{pane_pid}')
+watchers=$(pgrep -lP "$top" | grep -c ' node$')
+check 'one watcher runs after restarts' test "$watchers" -eq 1
 click 4 2; click 5 4; sleep 2
 check 'the pane is on the other worktree again' has 2 'feat/x ▾'
 git -C "$WORK/repo" worktree remove --force wt/x

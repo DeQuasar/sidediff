@@ -25,7 +25,8 @@ process.stdin.on('end', () => {
         const at = isDir && f ? path.join(p, String(f)) : p
         const now = sig(at)
         if (seen.get(at) === now) return
-        seen.set(at, now)
+        if (now === '') seen.delete(at)
+        else seen.set(at, now)
         process.stdout.write(at + '\\n')
       }).on('error', () => {})
     } catch {}
@@ -34,7 +35,7 @@ process.stdin.on('end', () => {
 setInterval(() => { if (process.ppid === 1) process.exit(0) }, 2000)
 `
 
-let watchingRoot: string | undefined
+let watching: { root: string; tree: string; stop?: () => unknown } | undefined
 let hasNode: Promise<boolean> | undefined
 
 function parentOf(path: string): string {
@@ -88,11 +89,16 @@ export async function watchNatively(
   heard: (path: string) => void,
 ): Promise<void> {
   const found = await $.vcs.detect({ path: cwd }).catch(() => null)
-  if (!found || watchingRoot === found.root || !(await nodeWorks($))) return
-  watchingRoot = found.root
+  if (!found || !(await nodeWorks($))) return
+  const tree = ((await git($, found.root, ['rev-parse', 'HEAD^{tree}'])) ?? '').split('\n')[0] ?? ''
+  if (watching?.root === found.root && watching.tree === tree) return
+  watching?.stop?.()
+  const mine: NonNullable<typeof watching> = { root: found.root, tree }
+  watching = mine
   const paths = await watchedOf($, cwd)
+  if (watching !== mine) return
   if (paths.length === 0) {
-    watchingRoot = undefined
+    watching = undefined
 
     return
   }
@@ -102,6 +108,7 @@ export async function watchNatively(
       argv: ['node', '-e', NODE_WATCHER],
       input: JSON.stringify(paths),
     })
+    mine.stop = () => child.return?.(undefined as never)
     for await (const piece of child) {
       if (piece.stream !== 'stdout') continue
       const lines = (rest + piece.text).split('\n')
@@ -111,5 +118,5 @@ export async function watchNatively(
   } catch {
     hasNode = Promise.resolve(false)
   }
-  if (watchingRoot === found.root) watchingRoot = undefined
+  if (watching === mine) watching = undefined
 }
