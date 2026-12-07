@@ -71,6 +71,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('classic.SessionStart', () => (lower.length > 0 ? { watchPaths: [...lower] } : {}))
   on('classic.FileChanged', () => ({}))
   on('tool.call', () => ({ result: {} }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_ROOT: '/plugin' } }))
   on('process.spawn', async function* (_, e) {
     fast.spawns.push(e.argv.slice(0, 2).join(' '))
     const line = fast.spawns.length === 1 ? fast.line : undefined
@@ -385,7 +386,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.start({ cwd: HOME, surface, isInteractive: true })
     await clock.settle()
 
-    expect(seen.fast.spawns[0]).toBe('node -e')
+    expect(seen.fast.spawns[0]).toBe('node /plugin/hooks/watch.cjs')
     expect(seen.diffs.some(d => d.paths?.includes('b.ts'))).toBe(true)
   })
 

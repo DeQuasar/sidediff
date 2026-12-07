@@ -2,39 +2,6 @@ import type { EngineInterface } from 'claude-code'
 
 import { git } from './git'
 
-const NODE_WATCHER = `
-const fs = require('fs')
-const path = require('path')
-const seen = new Map()
-const sig = f => {
-  try {
-    const s = fs.statSync(f)
-    return [s.mtimeMs, s.ctimeMs, s.size, s.ino].join(':')
-  } catch {
-    return ''
-  }
-}
-let text = ''
-process.stdin.on('data', d => { text += d })
-process.stdin.on('end', () => {
-  for (const p of JSON.parse(text)) {
-    try {
-      const isDir = fs.statSync(p).isDirectory()
-      if (!isDir) seen.set(p, sig(p))
-      fs.watch(p, { recursive: isDir }, (_, f) => {
-        const at = isDir && f ? path.join(p, String(f)) : p
-        const now = sig(at)
-        if (seen.get(at) === now) return
-        if (now === '') seen.delete(at)
-        else seen.set(at, now)
-        process.stdout.write(at + '\\n')
-      }).on('error', () => {})
-    } catch {}
-  }
-})
-setInterval(() => { if (process.ppid === 1) process.exit(0) }, 2000)
-`
-
 let watching: { root: string; tree: string; stop?: () => unknown } | undefined
 let hasNode: Promise<boolean> | undefined
 
@@ -104,8 +71,9 @@ export async function watchNatively(
   }
   let rest = ''
   try {
+    const script = `${(await $.process.hookEnv()).CLAUDE_PLUGIN_ROOT}/hooks/watch.cjs`
     const child = $.process.spawn({
-      argv: ['node', '-e', NODE_WATCHER],
+      argv: ['node', script],
       input: JSON.stringify(paths),
     })
     mine.stop = () => child.return?.(undefined as never)
