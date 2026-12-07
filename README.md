@@ -10,28 +10,13 @@ The plugin is named `changes`, so its command is `/changes`.
 
 ## Install
 
-At the prompt of a terminal session:
+The plugin is waiting for review in Anthropic's plugin directory. Until it is
+listed, run it from a clone:
 
 ```
-/plugin install changes --marketplace DeQuasar/sidediff
+git clone https://github.com/DeQuasar/sidediff
+claude --plugin-dir sidediff
 ```
-
-Answer `y` to add the marketplace, then pick a scope. From a shell (Claude
-Code 2.1.292 or later):
-
-```
-claude plugin install changes --marketplace DeQuasar/sidediff
-```
-
-On older versions, add the marketplace first:
-
-```
-/plugin marketplace add DeQuasar/sidediff
-/plugin install changes@sidediff
-```
-
-In the desktop app, where `/plugin` does not run: click + next to the prompt
-box, then Plugins, Add marketplace with `DeQuasar/sidediff`, then Add plugin.
 
 ## What it does
 
