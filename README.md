@@ -85,8 +85,9 @@ removed it returns to the session's own. The branch name is
 checked after every refresh. While the pane is open it also checks every few
 seconds (`watch_seconds`) whether the branch, commit or changed files moved
 outside Claude, such as a `git switch` in another terminal or a save in your
-editor. The check is a local `git status` that never fetches or takes a lock,
-and it backs off on large repositories.
+editor. The check compares file times and sizes through local git commands that
+never read file contents, fetch or take a lock, and it backs off on large
+repositories.
 
 ### Commands
 

@@ -479,20 +479,27 @@ async function treeOf($: EngineInterface, root: string): Promise<Tree | null> {
   if (root === '') return null
   if (ticks % FILTERS_EVERY === 0) forgetFilters(root)
   if (await isFiltered($, root)) return null
-  const status = await git($, root, [
-    'status',
-    '--porcelain=v1',
-    '-z',
-    '--untracked-files=all',
-    '--no-renames',
-    '--ignore-submodules=dirty',
-  ]).catch(() => null)
-  if (status === null) return null
-  const paths = status
-    .split('\0')
-    .filter(entry => entry.length > 3)
-    .map(entry => entry.slice(3))
-    .slice(0, STATTED)
+  const [changed, staged, others] = await Promise.all(
+    [
+      ['diff-files', '--name-status', '-z', '--no-renames', '--ignore-submodules=dirty'],
+      ['diff-index', '--cached', '--name-status', '-z', '--no-renames', 'HEAD'],
+      ['ls-files', '--others', '--exclude-standard', '-z'],
+    ].map(args => git($, root, args).catch(() => null)),
+  )
+  if (changed == null || others == null) return null
+  const named = (text: string): string[] =>
+    text
+      .split('\0')
+      .filter((_, at) => at % 2 === 1)
+      .filter(path => path !== '')
+  const status = `${changed}\n${staged ?? ''}\n${others}`
+  const paths = [
+    ...new Set([
+      ...named(changed),
+      ...named(staged ?? ''),
+      ...others.split('\0').filter(path => path !== ''),
+    ]),
+  ].slice(0, STATTED)
 
   return { status, stamps: await stampsOf($, root, paths) }
 }
