@@ -64,7 +64,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     value: [{ id: 'changes', title: 'Changes', isShown: true, isFocused: true, isPlaced: true }],
   }))
   on('ui.scroll', () => ({}))
-  on('ui.focus', () => ({ value: {} }))
+  on('ui.focus', () => ({}))
   on('ui.log', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: at.cwd }))
@@ -225,7 +225,12 @@ for (const surface of ['terminal', 'desktop'] as const) {
       await $.session.start({ cwd: HOME, surface, isInteractive: true })
       await clock.settle()
       expect(seen.opened).toEqual([])
-      await $.command.run({ command: 'changes', args: '' })
+      await $.command.run({
+        command: 'changes',
+        args: '',
+        origin: { kind: 'composer' },
+        presentation: { isFullscreen: false, columns: 80 },
+      })
       await clock.settle()
 
       expect(seen.opened).toContain('changes')
