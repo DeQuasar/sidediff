@@ -67,6 +67,14 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
       value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
     })
     if (e.argv[0] === 'git') gits.push([...e.argv])
+    if (e.argv[0] === 'git' && e.argv.includes('ls-tree'))
+      return said('a.ts\0src\0src/b.ts\0src/gen\0src/gen/kept.ts\0lib\0lib/c.ts\0')
+    if (e.argv[0] === 'git' && e.argv.includes('--ignored'))
+      return said('node_modules/\0src/gen/\0.env\0')
+    if (e.argv[0] === 'git' && e.argv.includes('--absolute-git-dir'))
+      return said(`${e.init?.cwd}/.git\n`)
+    if (e.argv[0] === 'git' && e.argv.includes('--git-common-dir'))
+      return said(`${e.init?.cwd}/.git\n`)
     if (e.argv[0] === 'git' && e.argv.includes('rev-parse')) {
       revs.push(e.init?.cwd ?? '')
 
@@ -188,13 +196,20 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await redraw.unmount()
   })
 
-  test(`the session watches its repository and keeps paths other hooks watch (${surface})`, async ($, on) => {
+  test(`the session watches tracked paths, never an ignored folder, and keeps paths other hooks watch (${surface})`, async ($, on) => {
     const seen = engine(on)
     seen.lower.push('/elsewhere/.envrc')
     const heard = await $.classic.SessionStart({ source: 'startup', cwd: HOME })
 
-    expect(heard.watchPaths).toContain(HOME)
-    expect(heard.watchPaths).toContain('/elsewhere/.envrc')
+    expect(heard.watchPaths).toEqual([
+      '/elsewhere/.envrc',
+      `${HOME}/a.ts`,
+      `${HOME}/src/b.ts`,
+      `${HOME}/lib`,
+      `${HOME}/.git/HEAD`,
+      `${HOME}/.git/refs`,
+      `${HOME}/.git/packed-refs`,
+    ])
   })
 
   test(`a file changed outside Claude refreshes that file after a pause (${surface})`, async ($, on) => {

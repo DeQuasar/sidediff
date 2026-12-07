@@ -6,7 +6,7 @@ import { listing, open, reload, selection } from './api'
 import { loadBranch } from './branch'
 import { copyOfFile, forget, isTouched, loadCopies, markTouched } from './copies'
 import { DEMO_FILES, DEMO_PATCH } from './demo'
-import { forgetRefusals } from './git'
+import { forgetRefusals, git } from './git'
 import {
   COPY,
   COPY_KEY,
@@ -41,10 +41,40 @@ function setting(value: unknown, fallback: number, min: number, max: number): nu
     : fallback
 }
 
-async function rootOf($: EngineInterface, cwd: string): Promise<string | null> {
-  const found = await $.vcs.detect({ path: cwd }).catch(() => null)
+function parentOf(path: string): string {
+  const at = path.lastIndexOf('/')
 
-  return found ? (found.mainRoot ?? found.root) : null
+  return at === -1 ? '' : path.slice(0, at)
+}
+
+async function watchedOf($: EngineInterface, cwd: string): Promise<string[]> {
+  const found = await $.vcs.detect({ path: cwd }).catch(() => null)
+  if (!found) return []
+  const root = found.root
+  const [tree, ignored, own, common] = await Promise.all([
+    git($, root, ['ls-tree', '-r', '-t', '--name-only', '-z', 'HEAD']),
+    git($, root, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']),
+    git($, root, ['rev-parse', '--absolute-git-dir']),
+    git($, root, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
+  ])
+  if (tree === null || ignored === null || own === null || common === null) return []
+  const skipped = new Set<string>()
+  const split = new Set([''])
+  for (const entry of ignored.split('\0')) {
+    if (!entry.endsWith('/')) continue
+    const dir = entry.slice(0, -1)
+    skipped.add(dir)
+    for (let at = dir.indexOf('/'); at !== -1; at = dir.indexOf('/', at + 1))
+      split.add(dir.slice(0, at))
+  }
+  const covered = tree
+    .split('\0')
+    .filter(path => path !== '' && split.has(parentOf(path)) && !split.has(path))
+    .filter(path => !skipped.has(path))
+    .map(path => `${root}/${path}`)
+  const shared = common.trim()
+
+  return [...covered, `${own.trim()}/HEAD`, `${shared}/refs`, `${shared}/packed-refs`]
 }
 
 export const register: Register = (on, options) => {
@@ -130,10 +160,10 @@ export const register: Register = (on, options) => {
 
   on('classic.SessionStart', async ($, e, next) => {
     const heard = await next(e)
-    const root = await rootOf($, e.cwd)
-    if (root === null) return heard
+    const paths = await watchedOf($, e.cwd)
+    if (paths.length === 0) return heard
 
-    return { ...heard, watchPaths: [...new Set([...(heard.watchPaths ?? []), root])] }
+    return { ...heard, watchPaths: [...new Set([...(heard.watchPaths ?? []), ...paths])] }
   }).catch((_$, e, next) => next(e))
 
   on('classic.FileChanged', async ($, e, next) => {

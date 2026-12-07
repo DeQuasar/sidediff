@@ -84,7 +84,10 @@ another worktree the pane goes with it, and when the worktree it shows is
 removed it returns to the session's own. The branch name is
 checked after every refresh. Files changed outside Claude, such as a save in
 your editor or another session's edits, show within a second or two through
-Claude Code's file watcher. While the pane is open it also checks every few
+Claude Code's file watcher. It watches only the session's own checkout, and
+only paths git tracks outside ignored folders, so `node_modules`, build output
+and nested worktrees cost nothing. A new file directly in the repository's top
+folder shows at the next refresh. While the pane is open it also checks every few
 seconds (`watch_seconds`) whether the branch or commit changed outside Claude,
 such as a `git switch` in another terminal.
 
