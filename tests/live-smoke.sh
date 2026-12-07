@@ -99,6 +99,9 @@ check 'a branch switched outside Claude shows without a prompt' has 2 'feat/outs
 git -C "$WORK/repo" -c user.name=smoke -c user.email=smoke@example.com commit -qam outside
 await 'whole branch' 40
 check 'a commit made outside Claude shows without a prompt' has 3 'whole branch'
+printf 'made outside\n' > "$WORK/repo/m.txt"
+await 'm.txt' 40
+check 'a file created outside Claude shows without a prompt' eval 'pane | grep -q "m.txt"'
 click 4 2; click 5 4; sleep 2
 check 'the pane is on the other worktree again' has 2 'feat/x ▾'
 git -C "$WORK/repo" worktree remove --force wt/x

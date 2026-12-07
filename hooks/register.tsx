@@ -20,9 +20,10 @@ import {
   ROW_KEY,
 } from './keys'
 import { drawPane, list } from './pane'
-import { refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
+import { noticed, refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
 import { CODE, INITIAL, PANE, settings, TITLE, visible } from './store'
+import { nodeWorks, watchedOf } from './watcher'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-3',
@@ -32,6 +33,7 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
 })
 
 const TOOL = 'mcp__changes__show_code'
+
 const WATCHED = new Set(['Edit', 'Write', 'NotebookEdit', 'Bash'])
 
 function setting(value: unknown, fallback: number, min: number, max: number): number {
@@ -44,6 +46,12 @@ export const register: Register = (on, options) => {
   settings.listRows = setting(options?.list_rows, 8, 3, 30)
   settings.previewLines = setting(options?.preview_lines, 400, 50, 3000)
   settings.watchSeconds = setting(options?.watch_seconds, 5, 0, 60)
+  settings.cooldownMs = setting(
+    typeof options?.cooldown_seconds === 'number' ? options.cooldown_seconds * 1000 : undefined,
+    250,
+    0,
+    30_000,
+  )
   settings.isOpenAtStart = options?.open_at_start !== false
   settings.isFollowingEdits = options?.follow_edits !== false
   settings.listEnds =
@@ -114,6 +122,21 @@ export const register: Register = (on, options) => {
 
     return next(e)
   })
+
+  on('classic.SessionStart', async ($, e, next) => {
+    const heard = await next(e)
+    if (await nodeWorks($)) return heard
+    const paths = await watchedOf($, e.cwd)
+    if (paths.length === 0) return heard
+
+    return { ...heard, watchPaths: [...new Set([...(heard.watchPaths ?? []), ...paths])] }
+  }).catch((_$, e, next) => next(e))
+
+  on('classic.FileChanged', async ($, e, next) => {
+    void noticed($, e.file_path).catch(() => undefined)
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
 
   on('command.run', { command: 'changes' }, async ($, e) => {
     const arg = e.args.trim()

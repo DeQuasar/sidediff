@@ -17,7 +17,7 @@ import {
 import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
 import type { Found } from './git'
-import { diffOf, git, readPlain } from './git'
+import { diffOf, diffOne, git, readPlain } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
 import {
@@ -33,6 +33,7 @@ import {
   visible,
   windowTop,
 } from './store'
+import { watchNatively } from './watcher'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-3',
@@ -48,6 +49,10 @@ let asked = 0
 let lastHome: string | undefined
 let watching: Timer | undefined
 let seen: { cwd: string; root: string; head: string } | undefined
+const pending = new Set<string>()
+let isBranchy = false
+let flushing: Timer | undefined
+let coolUntil = 0
 
 export function touch(path: string): void {
   touchedPath = path
@@ -217,16 +222,7 @@ async function loadOne(
   rel: string,
 ): Promise<boolean> {
   useCache(copy, 'head')
-  const one = await diffOf(
-    $,
-    {
-      path: copy.root,
-      vcs: copy.vcs,
-      base: 'head',
-      paths: [rel],
-    },
-    true,
-  )
+  const one = await diffOne($, { path: copy.root, vcs: copy.vcs, base: 'head', paths: [rel] })
   const hit = one.files?.find(f => f.path === rel)
   if (!(await isShownStill())) return true
   if (one.files && (hit || now.selected !== rel)) {
@@ -463,6 +459,46 @@ async function poll($: EngineInterface): Promise<void> {
   if (before.cwd !== cwd || isOutside) await refresh($, false, 'watch')
 }
 
+function isBranchFile(path: string): boolean {
+  return /\/HEAD$|\/packed-refs$|\/refs\//.test(path)
+}
+
+export async function noticed($: EngineInterface, path: string): Promise<void> {
+  const v = await read($, view)
+  const root = v.copy?.root
+  if (root === undefined || v.isDemo) return
+  const at = path.indexOf('/.git/')
+  if (at !== -1) {
+    if (!isBranchFile(path.slice(at))) return
+    isBranchy = true
+  } else if (path.startsWith(`${root}/`)) pending.add(path)
+  else return
+  if (flushing === undefined) arm($, Math.max(0, coolUntil - (await $.clock.now())))
+}
+
+function arm($: EngineInterface, ms: number): void {
+  flushing = $.clock.after(ms, () => void flush($).catch(() => undefined))
+}
+
+async function flush($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  if (now < coolUntil) {
+    arm($, coolUntil - now)
+
+    return
+  }
+  flushing = undefined
+  const paths = [...pending]
+  const isBranch = isBranchy
+  pending.clear()
+  isBranchy = false
+  if (paths.length === 0 && !isBranch) return
+  coolUntil = now + settings.cooldownMs
+  if (paths.length === 1 && !isBranch && paths[0] !== undefined) touch(paths[0])
+  await refresh($, false, 'file')
+  if (isBranch) void loadBranch($)
+}
+
 export function watch($: EngineInterface, isRestart = false): void {
   if (watching !== undefined && !isRestart) return
   watching?.cancel()
@@ -501,6 +537,9 @@ export async function refresh($: EngineInterface, isForced = false, why = 'pane'
     void loadActions($)
     void syncBranch($)
     watch($)
+    void sessionCopy($)
+      .then(home => home && watchNatively($, home.root, path => void noticed($, path)))
+      .catch(() => undefined)
   } catch (error) {
     await update($, view, v => ({ ...v, note: String(error) }))
   } finally {

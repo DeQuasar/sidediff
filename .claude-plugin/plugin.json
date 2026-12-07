@@ -71,6 +71,12 @@
       "title": "Check for outside changes",
       "description": "How often, in seconds, the open pane checks whether the branch, commit or session folder changed outside Claude (0 turns it off, 60 at most)",
       "default": 5
+    },
+    "cooldown_seconds": {
+      "type": "number",
+      "title": "Gap between outside refreshes",
+      "description": "The least time, in seconds, between refreshes caused by files changing outside Claude; a change during the gap shows when it ends (0 to 30, decimals allowed)",
+      "default": 0.25
     }
   }
 }

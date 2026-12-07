@@ -22,6 +22,7 @@ export const settings = {
   isFollowingEdits: true,
   listEnds: 'wrap' as 'wrap' | 'stop' | 'leave',
   watchSeconds: 5,
+  cooldownMs: 250,
 }
 
 export const INITIAL: ChangesView = {
