@@ -69,7 +69,7 @@
     "watch_seconds": {
       "type": "number",
       "title": "Check for outside changes",
-      "description": "How often, in seconds, the open pane checks whether the branch, commit or session folder changed outside Claude (0 turns it off, 60 at most)",
+      "description": "How often, in seconds, the open pane checks whether the branch, commit, changed files or session folder changed outside Claude (0 turns it off, 60 at most)",
       "default": 5
     }
   }

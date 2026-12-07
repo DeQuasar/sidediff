@@ -29,6 +29,7 @@ const PLAIN = [
 const ENV = { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' }
 const FILTERS = 'This checkout sets git filters, so it is not diffed here.'
 const READS = 16
+const LOST_PATCHES = 200
 const COUNTED_FILES = 2000
 const BRANCH_NAME = /^(?!-)[\w./-]+$/
 const refused = new Set<string>()
@@ -318,12 +319,46 @@ export async function diffOf($: EngineInterface, ask: Ask, isListed = false): Pr
   return counted($, ask.path, result, letters)
 }
 
+async function withPatches(
+  $: EngineInterface,
+  ask: Ask,
+  result: VcsDiffResult,
+): Promise<VcsDiffResult> {
+  if (ask.isStatOnly || ask.vcs !== 'git' || !result.files) return result
+  const lost = result.files
+    .filter(f => f.patch === undefined && !f.isBinary && !f.isUntracked && f.added + f.removed > 0)
+    .slice(0, LOST_PATCHES)
+  if (lost.length === 0 || (await isFiltered($, ask.path))) return result
+  const from = ask.base === 'default' ? (await mainline($, ask.path))?.from : 'HEAD'
+  if (!from) return result
+  const text = await git($, ask.path, [
+    'diff-index',
+    '-p',
+    ...PLAIN,
+    from,
+    '--',
+    ...lost.map(f => f.path),
+  ]).catch(() => null)
+  const found = patches(text ?? '')
+  if (found.size === 0) return result
+
+  return {
+    ...result,
+    files: result.files.map(f => {
+      const patch = f.patch === undefined ? found.get(f.path) : undefined
+
+      return patch === undefined ? f : { ...f, patch }
+    }),
+  }
+}
+
 async function diffOfAny($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
   if (!refused.has(ask.path)) {
     const core = await $.vcs
       .diff(ask)
       .catch((error: unknown): VcsDiffResult => ({ unknown: String(error) }))
-    if (core.files || ask.vcs !== 'git') return core
+    if (core.files) return await withPatches($, ask, core)
+    if (ask.vcs !== 'git') return core
     const isRefused = /layout, settings or git was refused/.test(core.unknown ?? '')
     const home = await sessionCopy($)
     if (home === null || (!isRefused && home.root === ask.path)) return core

@@ -28,7 +28,9 @@ const file = (path: string, isStatOnly: boolean | undefined) => ({
   isUntracked: path.startsWith('new'),
   isBinary: path.endsWith('.png'),
   renamedFrom: null,
-  ...(isStatOnly ? {} : { patch: `@@ -1,1 +1,2 @@\n line\n+new in ${path}` }),
+  ...(isStatOnly || path.startsWith('lost')
+    ? {}
+    : { patch: `@@ -1,1 +1,2 @@\n line\n+new in ${path}` }),
 })
 
 function engine(on: On, isRefusingOther = false, hasFilters = false) {
@@ -74,6 +76,12 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
 
       return said(heads[e.init?.cwd ?? ''] ?? 'aaa\nmain\n')
     }
+    if (e.argv[0] === 'git' && e.init?.cwd === HOME && e.argv.includes('-p'))
+      return said(
+        e.argv.includes('lost.ts')
+          ? 'diff --git a/lost.ts b/lost.ts\n--- a/lost.ts\n+++ b/lost.ts\n@@ -1,1 +1,2 @@\n line\n+from our own git\n'
+          : '',
+      )
     if (e.argv[0] === 'git' && e.argv.includes('config') && at.isFiltered)
       return said('filter.x.clean sh\n')
     if (e.argv[0] === 'git' && e.init?.cwd === HOME && e.argv.includes('diff-files'))
@@ -174,6 +182,21 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
     expect((await ui.find({ type: 'Button', key: 'file2' }))?.text).toMatch(/c\.ts/)
     await ui.unmount()
+  })
+
+  test(`a patch Claude Code leaves out is read from git instead (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.listed[HOME] = ['a.ts', 'lost.ts']
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    const ui = await $.ui.mount(pane)
+    await ui.press({ key: 'file1' })
+    await ui.unmount()
+    const redraw = await redrawn($)
+
+    expect(await redraw.find({ text: /No text diff/ })).toBeUndefined()
+    expect(seen.gits.some(argv => argv.includes('-p') && argv.includes('lost.ts'))).toBe(true)
+    await redraw.unmount()
   })
 
   test(`a second visit to a file asks for no diff (${surface})`, async ($, on) => {
