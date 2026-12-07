@@ -53,7 +53,6 @@ let isBranchy = false
 let flushing: Timer | undefined
 let coolUntil = 0
 const DEBOUNCE_MS = 750
-const COOLDOWN_MS = 2000
 
 export function touch(path: string): void {
   touchedPath = path
@@ -503,7 +502,7 @@ async function flush($: EngineInterface): Promise<void> {
   pending.clear()
   isBranchy = false
   if (paths.length === 0 && !isBranch) return
-  coolUntil = now + COOLDOWN_MS
+  coolUntil = now + settings.cooldownMs
   if (paths.length === 1 && !isBranch && paths[0] !== undefined) touch(paths[0])
   await refresh($, false, 'file')
   if (isBranch) void loadBranch($)

@@ -108,6 +108,7 @@ Set these in `/config`, under the plugin's name.
 | `open_at_start` | true | Open the pane when a session starts |
 | `follow_edits` | true | Switch worktree when Claude edits a file in another one |
 | `watch_seconds` | 5 | How often the open pane checks whether the branch, commit or session folder changed outside Claude; 0 turns it off |
+| `cooldown_seconds` | 2 | The least time between refreshes caused by files changing outside Claude; a change during the gap shows when it ends (0 to 30, decimals allowed) |
 | `list_ends` | `wrap` | What ↑↓ do at the ends of the file list: `wrap` to the other end, `stop`, or `leave` to move on to the search box or the code |
 | `base` | `auto` | `auto`: uncommitted changes, or the whole branch when there are none. `head`: always uncommitted. `default`: always the whole branch |
 

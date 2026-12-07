@@ -51,6 +51,12 @@ export const register: Register = (on, options) => {
   settings.listRows = setting(options?.list_rows, 8, 3, 30)
   settings.previewLines = setting(options?.preview_lines, 400, 50, 3000)
   settings.watchSeconds = setting(options?.watch_seconds, 5, 0, 60)
+  settings.cooldownMs = setting(
+    typeof options?.cooldown_seconds === 'number' ? options.cooldown_seconds * 1000 : undefined,
+    2000,
+    0,
+    30_000,
+  )
   settings.isOpenAtStart = options?.open_at_start !== false
   settings.isFollowingEdits = options?.follow_edits !== false
   settings.listEnds =

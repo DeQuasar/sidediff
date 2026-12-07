@@ -273,6 +273,24 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(seen.diffs.slice(first).some(d => d.paths?.includes('b.ts'))).toBe(true)
   })
 
+  test(
+    `cooldown_seconds shortens the wait after a refresh (${surface})`,
+    { options: { cooldown_seconds: 0.5 } },
+    async ($, on) => {
+      const clock = mock.clock(on)
+      const seen = engine(on)
+      await $.session.start({ cwd: HOME, surface, isInteractive: true })
+      await clock.settle()
+      await $.classic.FileChanged({ file_path: `${HOME}/a.ts`, event: 'change' })
+      await clock.advance(1000)
+      const first = seen.diffs.length
+      await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
+      await clock.advance(1000)
+
+      expect(seen.diffs.slice(first).some(d => d.paths?.includes('b.ts'))).toBe(true)
+    },
+  )
+
   test(`a second visit to a file asks for no diff (${surface})`, async ($, on) => {
     const seen = engine(on)
     await $.session.start({ cwd: HOME, surface, isInteractive: true })
