@@ -266,9 +266,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const first = seen.diffs.length
     expect(first).toBeGreaterThan(start)
     await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
-    await clock.advance(2000)
+    await clock.advance(1000)
     expect(seen.diffs.length).toBe(first)
-    await clock.advance(3000)
+    await clock.advance(1500)
 
     expect(seen.diffs.slice(first).some(d => d.paths?.includes('b.ts'))).toBe(true)
   })

@@ -53,7 +53,7 @@ let isBranchy = false
 let flushing: Timer | undefined
 let coolUntil = 0
 const DEBOUNCE_MS = 750
-const COOLDOWN_MS = 5000
+const COOLDOWN_MS = 2000
 
 export function touch(path: string): void {
   touchedPath = path
