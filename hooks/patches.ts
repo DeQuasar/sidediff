@@ -17,7 +17,7 @@ import {
 import { forget, isAlive, isTouched, sessionCopy, shownCopy, untouch } from './copies'
 import { DEMO_PATCHES } from './demo'
 import type { Found } from './git'
-import { diffOf, git, readPlain } from './git'
+import { diffOf, diffOne, git, readPlain } from './git'
 import { record, skip, timed } from './perf'
 import { search } from './search'
 import {
@@ -33,6 +33,7 @@ import {
   visible,
   windowTop,
 } from './store'
+import { watchNatively } from './watcher'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-3',
@@ -52,7 +53,6 @@ const pending = new Set<string>()
 let isBranchy = false
 let flushing: Timer | undefined
 let coolUntil = 0
-const DEBOUNCE_MS = 750
 
 export function touch(path: string): void {
   touchedPath = path
@@ -222,16 +222,7 @@ async function loadOne(
   rel: string,
 ): Promise<boolean> {
   useCache(copy, 'head')
-  const one = await diffOf(
-    $,
-    {
-      path: copy.root,
-      vcs: copy.vcs,
-      base: 'head',
-      paths: [rel],
-    },
-    true,
-  )
+  const one = await diffOne($, { path: copy.root, vcs: copy.vcs, base: 'head', paths: [rel] })
   const hit = one.files?.find(f => f.path === rel)
   if (!(await isShownStill())) return true
   if (one.files && (hit || now.selected !== rel)) {
@@ -482,7 +473,7 @@ export async function noticed($: EngineInterface, path: string): Promise<void> {
     isBranchy = true
   } else if (path.startsWith(`${root}/`)) pending.add(path)
   else return
-  if (flushing === undefined) arm($, DEBOUNCE_MS)
+  if (flushing === undefined) arm($, Math.max(0, coolUntil - (await $.clock.now())))
 }
 
 function arm($: EngineInterface, ms: number): void {
@@ -546,6 +537,9 @@ export async function refresh($: EngineInterface, isForced = false, why = 'pane'
     void loadActions($)
     void syncBranch($)
     watch($)
+    void sessionCopy($)
+      .then(home => home && watchNatively($, home.root, path => void noticed($, path)))
+      .catch(() => undefined)
   } catch (error) {
     await update($, view, v => ({ ...v, note: String(error) }))
   } finally {

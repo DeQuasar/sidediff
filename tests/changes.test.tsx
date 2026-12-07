@@ -35,6 +35,10 @@ const file = (path: string, isStatOnly: boolean | undefined) => ({
 
 function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const diffs: Diffed[] = []
+  const fast: { hasNode: boolean; numstat?: string; line?: string; spawns: string[] } = {
+    hasNode: false,
+    spawns: [],
+  }
   const detected: string[] = []
   const gone = new Set<string>()
   const branches: Record<string, string> = {}
@@ -62,11 +66,26 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('classic.SessionStart', () => (lower.length > 0 ? { watchPaths: [...lower] } : {}))
   on('classic.FileChanged', () => ({}))
   on('tool.call', () => ({ result: {} }))
+  on('process.spawn', async function* (_, e) {
+    fast.spawns.push(e.argv.slice(0, 2).join(' '))
+    const line = fast.spawns.length === 1 ? fast.line : undefined
+    if (line !== undefined) yield { stream: 'stdout' as const, text: line }
+
+    return { value: { code: 0, signal: null } }
+  })
   on('process.run', (_, e) => {
     const said = (stdout: string, exitCode = 0) => ({
       value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
     })
     if (e.argv[0] === 'git') gits.push([...e.argv])
+    if (e.argv[0] === 'node') return said('', fast.hasNode ? 0 : 1)
+    if (
+      e.argv[0] === 'git' &&
+      e.init?.cwd === HOME &&
+      e.argv.includes('--numstat') &&
+      fast.numstat !== undefined
+    )
+      return said(fast.numstat)
     if (e.argv[0] === 'git' && e.argv.includes('ls-tree'))
       return said('a.ts\0src\0src/b.ts\0src/gen\0src/gen/kept.ts\0lib\0lib/c.ts\0')
     if (e.argv[0] === 'git' && e.argv.includes('--ignored'))
@@ -159,7 +178,20 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
   })
 
-  return { diffs, detected, listed, gone, branches, heads, revs, at, statusCalls, gits, lower }
+  return {
+    diffs,
+    detected,
+    listed,
+    gone,
+    branches,
+    heads,
+    revs,
+    at,
+    statusCalls,
+    gits,
+    lower,
+    fast,
+  }
 }
 
 const settle = async () => {
@@ -212,7 +244,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     ])
   })
 
-  test(`a file changed outside Claude refreshes that file after a pause (${surface})`, async ($, on) => {
+  test(`a file changed outside Claude refreshes that file at once (${surface})`, async ($, on) => {
     const clock = mock.clock(on)
     const seen = engine(on)
     await $.session.start({ cwd: HOME, surface, isInteractive: true })
@@ -220,8 +252,6 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const before = seen.diffs.length
     await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
     await clock.settle()
-    expect(seen.diffs.length).toBe(before)
-    await clock.advance(1000)
 
     expect(seen.diffs.slice(before).some(d => d.paths?.includes('b.ts'))).toBe(true)
   })
@@ -277,34 +307,76 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await clock.settle()
     const start = seen.diffs.length
     await $.classic.FileChanged({ file_path: `${HOME}/a.ts`, event: 'change' })
-    await clock.advance(1000)
+    await clock.settle()
     const first = seen.diffs.length
     expect(first).toBeGreaterThan(start)
     await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
-    await clock.advance(1000)
+    await clock.advance(100)
     expect(seen.diffs.length).toBe(first)
-    await clock.advance(1500)
+    await clock.advance(200)
 
     expect(seen.diffs.slice(first).some(d => d.paths?.includes('b.ts'))).toBe(true)
   })
 
   test(
-    `cooldown_seconds shortens the wait after a refresh (${surface})`,
-    { options: { cooldown_seconds: 0.5 } },
+    `cooldown_seconds sets the wait after a refresh (${surface})`,
+    { options: { cooldown_seconds: 1 } },
     async ($, on) => {
       const clock = mock.clock(on)
       const seen = engine(on)
       await $.session.start({ cwd: HOME, surface, isInteractive: true })
       await clock.settle()
       await $.classic.FileChanged({ file_path: `${HOME}/a.ts`, event: 'change' })
-      await clock.advance(1000)
+      await clock.settle()
       const first = seen.diffs.length
       await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
-      await clock.advance(1000)
+      await clock.advance(500)
+      expect(seen.diffs.length).toBe(first)
+      await clock.advance(600)
 
       expect(seen.diffs.slice(first).some(d => d.paths?.includes('b.ts'))).toBe(true)
     },
   )
+
+  test(`with node, the session runs its own watcher instead of Claude Code's (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.fast.hasNode = true
+    seen.fast.line = `${HOME}/b.ts\n`
+    seen.lower.push('/elsewhere/.envrc')
+    const heard = await $.classic.SessionStart({ source: 'startup', cwd: HOME })
+    expect(heard.watchPaths).toEqual(['/elsewhere/.envrc'])
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+
+    expect(seen.fast.spawns[0]).toBe('node -e')
+    expect(seen.diffs.some(d => d.paths?.includes('b.ts'))).toBe(true)
+  })
+
+  test(`without node, no watcher is started (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+
+    expect(seen.fast.spawns).toEqual([])
+  })
+
+  test(`one changed file is read with git, not the engine's diff (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.fast.numstat = '1\t0\tb.ts\0'
+    const ui = await $.ui.mount(pane)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    const before = seen.diffs.length
+    await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
+    await clock.settle()
+
+    expect(seen.diffs.length).toBe(before)
+    expect(seen.gits.some(argv => argv.includes('--numstat') && argv.includes('b.ts'))).toBe(true)
+    await ui.unmount()
+  })
 
   test(`a second visit to a file asks for no diff (${surface})`, async ($, on) => {
     const seen = engine(on)

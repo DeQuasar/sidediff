@@ -1,4 +1,4 @@
-import type { EngineInterface, Register } from 'claude-code'
+import type { Register } from 'claude-code'
 import { atom, read, update } from 'claude-code'
 
 import type { ChangesListing, ChangesView } from '../types'
@@ -6,7 +6,7 @@ import { listing, open, reload, selection } from './api'
 import { loadBranch } from './branch'
 import { copyOfFile, forget, isTouched, loadCopies, markTouched } from './copies'
 import { DEMO_FILES, DEMO_PATCH } from './demo'
-import { forgetRefusals, git } from './git'
+import { forgetRefusals } from './git'
 import {
   COPY,
   COPY_KEY,
@@ -23,6 +23,7 @@ import { drawPane, list } from './pane'
 import { noticed, refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
 import { CODE, INITIAL, PANE, settings, TITLE, visible } from './store'
+import { nodeWorks, watchedOf } from './watcher'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
   shape: 'files-3',
@@ -41,49 +42,13 @@ function setting(value: unknown, fallback: number, min: number, max: number): nu
     : fallback
 }
 
-function parentOf(path: string): string {
-  const at = path.lastIndexOf('/')
-
-  return at === -1 ? '' : path.slice(0, at)
-}
-
-async function watchedOf($: EngineInterface, cwd: string): Promise<string[]> {
-  const found = await $.vcs.detect({ path: cwd }).catch(() => null)
-  if (!found) return []
-  const root = found.root
-  const [tree, ignored, own, common] = await Promise.all([
-    git($, root, ['ls-tree', '-r', '-t', '--name-only', '-z', 'HEAD']),
-    git($, root, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']),
-    git($, root, ['rev-parse', '--absolute-git-dir']),
-    git($, root, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
-  ])
-  if (tree === null || ignored === null || own === null || common === null) return []
-  const skipped = new Set<string>()
-  const split = new Set([''])
-  for (const entry of ignored.split('\0')) {
-    if (!entry.endsWith('/')) continue
-    const dir = entry.slice(0, -1)
-    skipped.add(dir)
-    for (let at = dir.indexOf('/'); at !== -1; at = dir.indexOf('/', at + 1))
-      split.add(dir.slice(0, at))
-  }
-  const covered = tree
-    .split('\0')
-    .filter(path => path !== '' && split.has(parentOf(path)) && !split.has(path))
-    .filter(path => !skipped.has(path))
-    .map(path => `${root}/${path}`)
-  const shared = common.trim()
-
-  return [...covered, `${own.trim()}/HEAD`, `${shared}/refs`, `${shared}/packed-refs`]
-}
-
 export const register: Register = (on, options) => {
   settings.listRows = setting(options?.list_rows, 8, 3, 30)
   settings.previewLines = setting(options?.preview_lines, 400, 50, 3000)
   settings.watchSeconds = setting(options?.watch_seconds, 5, 0, 60)
   settings.cooldownMs = setting(
     typeof options?.cooldown_seconds === 'number' ? options.cooldown_seconds * 1000 : undefined,
-    2000,
+    250,
     0,
     30_000,
   )
@@ -160,6 +125,7 @@ export const register: Register = (on, options) => {
 
   on('classic.SessionStart', async ($, e, next) => {
     const heard = await next(e)
+    if (await nodeWorks($)) return heard
     const paths = await watchedOf($, e.cwd)
     if (paths.length === 0) return heard
 

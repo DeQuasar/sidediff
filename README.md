@@ -83,11 +83,12 @@ The pane keeps up with changes it did not cause. When the session moves to
 another worktree the pane goes with it, and when the worktree it shows is
 removed it returns to the session's own. The branch name is
 checked after every refresh. Files changed outside Claude, such as a save in
-your editor or another session's edits, show within a second or two through
-Claude Code's file watcher. It watches only the session's own checkout, and
-only paths git tracks outside ignored folders, so `node_modules`, build output
-and nested worktrees cost nothing. A new file directly in the repository's top
-folder shows at the next refresh. While the pane is open it also checks every few
+your editor or another session's edits, show within about a tenth of a second.
+The plugin runs a small Node watcher for this, and falls back to Claude Code's
+file watcher (about a second and a half) when `node` isn't installed. It watches
+only the session's own checkout, and only paths git tracks outside ignored
+folders, so `node_modules`, build output and nested worktrees cost nothing. A
+new file directly in the repository's top folder shows at the next refresh. While the pane is open it also checks every few
 seconds (`watch_seconds`) whether the branch or commit changed outside Claude,
 such as a `git switch` in another terminal.
 
@@ -111,7 +112,7 @@ Set these in `/config`, under the plugin's name.
 | `open_at_start` | true | Open the pane when a session starts |
 | `follow_edits` | true | Switch worktree when Claude edits a file in another one |
 | `watch_seconds` | 5 | How often the open pane checks whether the branch, commit or session folder changed outside Claude; 0 turns it off |
-| `cooldown_seconds` | 2 | The least time between refreshes caused by files changing outside Claude; a change during the gap shows when it ends (0 to 30, decimals allowed) |
+| `cooldown_seconds` | 0.25 | The least time between refreshes caused by files changing outside Claude; a change during the gap shows when it ends (0 to 30, decimals allowed) |
 | `list_ends` | `wrap` | What ↑↓ do at the ends of the file list: `wrap` to the other end, `stop`, or `leave` to move on to the search box or the code |
 | `base` | `auto` | `auto`: uncommitted changes, or the whole branch when there are none. `head`: always uncommitted. `default`: always the whole branch |
 

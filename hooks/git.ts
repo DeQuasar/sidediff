@@ -187,7 +187,11 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
     label = found.label
   }
   const only = ask.paths && ask.paths.length > 0 ? ['--', ...ask.paths] : []
-  const stat = await git($, cwd, ['diff-index', ...PLAIN, '--numstat', '-z', from, ...only])
+  const [stat, listed, text] = await Promise.all([
+    git($, cwd, ['diff-index', ...PLAIN, '--numstat', '-z', from, ...only]),
+    git($, cwd, ['ls-files', '--others', '--exclude-standard', '-z', ...only]),
+    ask.isStatOnly ? null : git($, cwd, ['diff-index', '-p', ...PLAIN, from, ...only]),
+  ])
   if (stat === null) return { unknown: 'Git did not answer' }
   const files: VcsDiffFile[] = []
   for (const line of stat.split('\0')) {
@@ -203,12 +207,7 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
       renamedFrom: null,
     })
   }
-  const loose = (
-    (await git($, cwd, ['ls-files', '--others', '--exclude-standard', '-z', ...only])) ?? ''
-  )
-    .split('\0')
-    .filter(Boolean)
-    .slice(0, 200)
+  const loose = (listed ?? '').split('\0').filter(Boolean).slice(0, 200)
   files.push(
     ...loose.map(path => ({
       path,
@@ -221,7 +220,6 @@ async function linked($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
   )
   files.sort((a, b) => a.path.localeCompare(b.path))
   if (ask.isStatOnly) return { base: label, files }
-  const text = await git($, cwd, ['diff-index', '-p', ...PLAIN, from, ...only])
   const found = patches(text ?? '')
 
   return {
@@ -311,6 +309,18 @@ export async function diffOf($: EngineInterface, ask: Ask, isListed = false): Pr
   }
   diffed.add(ask.path)
   const letters = isListed ? await (early ?? statuses($, ask).catch(() => null)) : null
+
+  return counted($, ask.path, result, letters)
+}
+
+export async function diffOne($: EngineInterface, ask: Ask): Promise<Diffed> {
+  if (ask.vcs !== 'git' || ask.base !== 'head' || (await isFiltered($, ask.path)))
+    return diffOf($, ask, true)
+  const [result, letters] = await Promise.all([
+    linked($, ask).catch((): VcsDiffResult => ({ unknown: 'Git did not answer' })),
+    statuses($, ask).catch(() => null),
+  ])
+  if (!result.files) return diffOf($, ask, true)
 
   return counted($, ask.path, result, letters)
 }
