@@ -1,4 +1,6 @@
 // Usage: node watch.cjs < paths.json   (prints each watched path whose stats change)
+if (process.argv[2] === '--probe')
+  process.exit(Number(process.versions.node.split('.')[0]) >= 20 ? 0 : 1)
 const fs = require('node:fs')
 const path = require('node:path')
 const seen = new Map()

@@ -41,10 +41,20 @@ export async function watchedOf($: EngineInterface, cwd: string): Promise<string
   return [...covered, `${own.trim()}/HEAD`, `${shared}/refs`, `${shared}/packed-refs`]
 }
 
+async function scriptOf($: EngineInterface): Promise<string | undefined> {
+  const root = (await $.process.hookEnv().catch(() => undefined))?.CLAUDE_PLUGIN_ROOT
+
+  return root ? `${root}/hooks/watch.cjs` : undefined
+}
+
 export function nodeWorks($: EngineInterface): Promise<boolean> {
-  hasNode ??= $.process
-    .run(['node', '-e', '0'])
-    .then(ran => ran.exitCode === 0)
+  hasNode ??= scriptOf($)
+    .then(async script => {
+      if (script === undefined) return false
+      const ran = await $.process.run(['node', script, '--probe'])
+
+      return ran.exitCode === 0
+    })
     .catch(() => false)
 
   return hasNode
@@ -71,7 +81,8 @@ export async function watchNatively(
   }
   let rest = ''
   try {
-    const script = `${(await $.process.hookEnv()).CLAUDE_PLUGIN_ROOT}/hooks/watch.cjs`
+    const script = await scriptOf($)
+    if (script === undefined) throw new Error('no plugin root')
     const child = $.process.spawn({
       argv: ['node', script],
       input: JSON.stringify(paths),

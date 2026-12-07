@@ -35,8 +35,15 @@ const file = (path: string, isStatOnly: boolean | undefined) => ({
 
 function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const diffs: Diffed[] = []
-  const fast: { hasNode: boolean; numstat?: string; line?: string; spawns: string[] } = {
+  const fast: {
+    hasNode: boolean
+    root?: string
+    numstat?: string
+    line?: string
+    spawns: string[]
+  } = {
     hasNode: false,
+    root: '/plugin',
     spawns: [],
   }
   const detected: string[] = []
@@ -71,7 +78,12 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('classic.SessionStart', () => (lower.length > 0 ? { watchPaths: [...lower] } : {}))
   on('classic.FileChanged', () => ({}))
   on('tool.call', () => ({ result: {} }))
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_ROOT: '/plugin' } }))
+  on('process.hookEnv', () => ({
+    value: (fast.root === undefined ? {} : { CLAUDE_PLUGIN_ROOT: fast.root }) as Record<
+      string,
+      string
+    >,
+  }))
   on('process.spawn', async function* (_, e) {
     fast.spawns.push(e.argv.slice(0, 2).join(' '))
     const line = fast.spawns.length === 1 ? fast.line : undefined
@@ -388,6 +400,19 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     expect(seen.fast.spawns[0]).toBe('node /plugin/hooks/watch.cjs')
     expect(seen.diffs.some(d => d.paths?.includes('b.ts'))).toBe(true)
+  })
+
+  test(`with no plugin root, Claude Code's watcher is used instead (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.fast.hasNode = true
+    seen.fast.root = undefined
+    const heard = await $.classic.SessionStart({ source: 'startup', cwd: HOME })
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+
+    expect(heard.watchPaths).toContain(`${HOME}/a.ts`)
+    expect(seen.fast.spawns).toEqual([])
   })
 
   test(`without node, no watcher is started (${surface})`, async ($, on) => {

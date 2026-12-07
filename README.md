@@ -10,8 +10,8 @@ The plugin is named `changes`, so its command is `/changes`.
 
 ## Install
 
-The plugin is waiting for review in Anthropic's plugin directory. Until it is
-listed, run it from a clone:
+Until the plugin is listed in Anthropic's plugin directory, run it from a
+clone:
 
 ```
 git clone https://github.com/DeQuasar/sidediff
@@ -81,7 +81,7 @@ worktree it shows is removed it returns to the session's own.
 Files changed outside Claude, such as a save in your editor or another
 session's edits, show within about a tenth of a second. The plugin runs a small
 Node watcher for this, and falls back to Claude Code's file watcher (about a
-second and a half) when `node` isn't installed.
+second and a half) when Node 20 or later isn't installed.
 
 The watcher covers only the session's own checkout, and only paths git tracks
 outside ignored folders, so `node_modules`, build output and nested worktrees
@@ -175,7 +175,7 @@ line range in the pane while it explains something.
 
 - Claude Code 2.1.275 or later, in a terminal
 - Git
-- Node, optional, for refreshes within a tenth of a second when files change
+- Node 20 or later, optional, for refreshes within a tenth of a second when files change
   outside Claude
 
 ## What it reads, stores and sends
