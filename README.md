@@ -10,13 +10,28 @@ The plugin is named `changes`, so its command is `/changes`.
 
 ## Install
 
-Until the plugin is listed in Anthropic's plugin directory, run it from a
-clone:
+At the prompt of a terminal session:
 
 ```
-git clone https://github.com/DeQuasar/sidediff
-claude --plugin-dir sidediff
+/plugin install changes --marketplace DeQuasar/sidediff
 ```
+
+Answer `y` to add the marketplace, then pick a scope. From a shell (Claude
+Code 2.1.292 or later):
+
+```
+claude plugin install changes --marketplace DeQuasar/sidediff
+```
+
+On older versions, add the marketplace first:
+
+```
+/plugin marketplace add DeQuasar/sidediff
+/plugin install changes@sidediff
+```
+
+In the desktop app, where `/plugin` does not run: click + next to the prompt
+box, then Plugins, Add marketplace with `DeQuasar/sidediff`, then Add plugin.
 
 ## What it does
 
@@ -178,29 +193,70 @@ line range in the pane while it explains something.
 - Node 20 or later, optional, for refreshes within a tenth of a second when files change
   outside Claude
 
-## What it reads, stores and sends
+## What it reads, runs, writes and sends
+
+### Reads
 
 - It asks Claude Code for diffs and worktrees. On its own it reads nothing
   outside the repositories the session works in.
 - The one exception is `show_code`: it reads whichever file Claude names,
   inside the repository or not, and shows part of it in the pane. The text
   goes to the pane only and is not returned to Claude.
-- Claude Code declines to diff some checkouts, such as a linked worktree other
-  than the session's own. For a worktree of the session's repository the plugin
-  runs `git diff` itself, with fsmonitor, hooks, external diff tools, textconv
-  and lazy fetches switched off.
-- It runs `git branch --show-current` to name the branch and `git grep` for
-  the repository search.
-- When `node` is installed it runs one `node` process per session that watches
-  the checkout's tracked files. The process reads file timestamps and sizes,
-  not contents, and exits with the session.
-- It makes no network calls.
-- It only watches. It blocks or rewrites no edit, prompt, command or tool
-  call.
+
+### Runs
+
+Two programs, both by name with arguments the plugin builds itself, never
+through a shell:
+
+- **`git`**, read-only, in the repositories the session works in:
+  - `diff-index` and `diff --name-status` for the file list and diffs of a
+    worktree Claude Code declines to diff, such as a linked worktree other than
+    the session's own. These run with fsmonitor, hooks, external diff tools,
+    textconv and lazy fetches switched off.
+  - `ls-files` for untracked files, and, with `ls-tree` and two `rev-parse`
+    calls, for the list of tracked paths the watcher covers.
+  - `rev-parse`, `branch --show-current`, `symbolic-ref` and `merge-base` to
+    name the branch, its commit and the default branch.
+  - `config --get-regexp` to check whether a checkout sets `filter.*`
+    commands, in which case the plugin leaves its diff to Claude Code.
+  - `grep` for the repository search.
+- **`node`**, when Node 20 or later is installed, running the plugin's own
+  `hooks/watch.cjs`. It runs once with `--probe` to check the Node version, and
+  then as one process per session that watches the checkout's tracked files.
+  The watcher reads file timestamps and sizes, not contents, prints the paths
+  that changed, and exits with the session.
+
+### Writes
+
+- `/changes debug` writes timings to `perf.log` in the plugin's data folder.
+  Nothing else is written to disk: no file in your repositories, no settings
+  file and no instructions file.
 - It keeps the file list and what the pane shows in the session's memory,
   which ends with the session. It stores nothing across sessions.
-- `/changes debug` writes timings to `perf.log` in the plugin's data folder.
-  Nothing else is written to disk.
+
+### Sends
+
+- It makes no network calls.
+
+### Hooks
+
+It only watches. It blocks or rewrites no edit, prompt, command or tool call,
+and never sends a message to the session.
+
+| Hook | What it does |
+| --- | --- |
+| `engine.create` | Adds the `$.changes` noun, with placeholders the plugin then fills in |
+| `session.start` | Registers `/changes` and `show_code`, and opens the pane unless `open_at_start` is off |
+| `classic.SessionStart` | Adds the tracked paths to Claude Code's `watchPaths`, only when Node isn't available; keeps every path other hooks add |
+| `classic.FileChanged` | Notes the changed file and refreshes the pane |
+| `tool.call` | After a file edit, refreshes the pane and shows that file; the call's result passes through unchanged |
+| `prompt.submit` | Lifts a pin when you send your next prompt |
+| `command.run`, `tool.run` | Answer `/changes` and `show_code` |
+| `ui.render`, `ui.key`, `ui.scroll`, `ui.focus` | Draw the pane and handle its keys, wheel and focus, on the plugin's own pane only |
+| `changes.files`, `changes.selection`, `changes.open`, `changes.refresh` | Answer the `$.changes` calls listed under [Extending it](#extending-it) |
+
+The plugin calls `$.changes.list`, `$.changes.actions` and `$.changes.act`
+through `$` on purpose, so that other plugins' hooks on those events run.
 
 ## Known limits
 

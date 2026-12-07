@@ -10,7 +10,7 @@
   "homepage": "https://github.com/DeQuasar/sidediff#readme",
   "documentationUrl": "https://github.com/DeQuasar/sidediff#readme",
   "supportUrl": "https://github.com/DeQuasar/sidediff/issues",
-  "privacyPolicyUrl": "https://github.com/DeQuasar/sidediff#what-it-reads-stores-and-sends",
+  "privacyPolicyUrl": "https://github.com/DeQuasar/sidediff#what-it-reads-runs-writes-and-sends",
   "types": "./types/index.d.ts",
   "license": "MIT",
   "keywords": [
