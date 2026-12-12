@@ -7,7 +7,7 @@ import { sessionCopy } from './copies'
 import { git } from './git'
 import { adopt, load, touch } from './load'
 import { skip } from './perf'
-import { hasProjects } from './projects'
+import { hasProjects, ownerOf } from './projects'
 import { INITIAL, PANE, settings, VIEW_SHAPE } from './store'
 import { tally, tallyFolded } from './tallies'
 import { watchNatively } from './watcher'
@@ -63,11 +63,12 @@ export async function noticed($: EngineInterface, path: string): Promise<void> {
     if (!isBranchFile(path.slice(at))) return
     isBranchy = true
   }
-  if (!path.startsWith(`${root}/`)) {
-    const row = hasProjects(v) ? v.copies.find(one => path.startsWith(`${one.path}/`)) : undefined
-    if (row !== undefined) folded.add(row.path)
-    else if (at === -1) return
-  } else if (at === -1) pending.add(path)
+  const owner = hasProjects(v) ? (ownerOf(v.copies, path) ?? root) : root
+  if (owner !== root) folded.add(owner)
+  else if (at === -1) {
+    if (!path.startsWith(`${root}/`)) return
+    pending.add(path)
+  }
   if (flushing === undefined) arm($, Math.max(0, coolUntil - (await $.clock.now())))
 }
 
@@ -96,6 +97,18 @@ async function flush($: EngineInterface): Promise<void> {
   if (paths.length === 1 && !isBranch && paths[0] !== undefined) touch(paths[0])
   await refresh($, false, 'file')
   if (isBranch) void loadBranch($)
+}
+
+export async function watchProjects($: EngineInterface): Promise<void> {
+  const home = await sessionCopy($)
+  const v = await update($, view, now => now)
+  const others = hasProjects(v)
+    ? v.copies.map(row => row.path)
+    : home === null && v.copy !== null
+      ? [v.copy.root]
+      : []
+  const roots = [...new Set([...(home === null ? [] : [home.root]), ...others])]
+  await watchNatively($, roots, path => void noticed($, path))
 }
 
 export function watch($: EngineInterface, isRestart = false): void {
@@ -139,9 +152,7 @@ export async function refresh($: EngineInterface, isForced = false, why = 'pane'
     void loadActions($)
     void syncBranch($)
     watch($)
-    void sessionCopy($)
-      .then(home => home && watchNatively($, home.root, path => void noticed($, path)))
-      .catch(() => undefined)
+    void watchProjects($).catch(() => undefined)
   } catch (error) {
     await update($, view, v => ({ ...v, note: String(error) }))
   } finally {

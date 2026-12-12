@@ -3,7 +3,7 @@ import { atom, read } from 'claude-code'
 
 import { copyOfFile, isTouched, loadCopies, markTouched, sessionCopy } from './copies'
 import { touch } from './load'
-import { refresh, switchCopy } from './refresh'
+import { refresh, switchCopy, watchProjects } from './refresh'
 import { INITIAL, settings, VIEW_SHAPE } from './store'
 import { tally, tallyFolded } from './tallies'
 
@@ -20,7 +20,7 @@ export async function followEdit($: EngineInterface, path: string, tool: string)
     markTouched(copy.root)
     if (isNew && v.copy !== null && !v.isDemo)
       void loadCopies($, v.copy)
-        .then(() => tallyFolded($, true))
+        .then(() => Promise.all([tallyFolded($, true), watchProjects($)]))
         .catch(() => undefined)
   }
   touch(path)

@@ -11,7 +11,7 @@ claude plugin test .                        # kit tests, about 2 s
 claude plugin validate .
 npx -y @biomejs/biome@2.6.10 check --write .  # lint and format, applying fixes
 tests/typecheck.sh                          # tsc; needs tmux and a signed-in Claude Code
-tests/live-smoke.sh                         # real session in tmux; sends one Haiku prompt
+tests/live-smoke.sh                         # real session in tmux; sends two Haiku prompts
 claude --plugin-dir .                       # run the plugin from this checkout
 ```
 
@@ -39,6 +39,8 @@ Triggers are `tool.call` after Claude's edits, the file watcher (`noticed` then 
 
 Loads are asynchronous and the user can move on mid-load. After each await, code checks that its result is still wanted (`isShownStill`, `asked`, `picked`, the cache `generation`) before writing state. Keep that check in new async paths, and make it inside the `update` callback or against a module-level counter: while a hook is still running, every `read` in it returns the state as it was at one moment, so reading again after an await misses what another event wrote. `load.ts` keeps `shownRoot` for this, and `load()` writes `view` back unchanged when its first read disagrees, because `update` does get the current value.
 
+**Projects.** `view.copies` holds a row per checkout the session edited, across repositories; `mainRoot` says which project a row belongs to. With one project the pane draws the worktree dropdown (`hasCopyList`), with two or more the folding lines (`hasProjects` in `projects.ts`), never both. Only the open checkout is loaded into `files`. `tallies.ts` counts the folded ones and drops a count when a newer one for the same root has started; `loadAll` takes its base and filtering from the same functions, so open and folded totals agree. A repository can sit inside another, so match a path to its checkout with `ownerOf`, not `startsWith`.
+
 **Showing.** `show.ts` puts one file's diff or a code snippet in the pane. Imports go one way, `refresh.ts` to `load.ts` to `list.ts`; none of these, nor `show.ts`, imports `refresh.ts`.
 
 **Diffs.** `diff.ts` asks `$.vcs.diff` first and runs git itself (`gitdiff.ts`) only for the fast one-file read, for patches the engine left out, and for linked worktrees the engine refuses. `counts.ts` adds line counts and statuses, and `parse.ts` turns git's output into data. The plugin's own git calls must stay read-only and unable to run repository code; `git.ts` holds what keeps them so:
@@ -49,13 +51,13 @@ Loads are asynchronous and the user can move on mid-load. After each await, code
 - Pass `PLAIN` to every `diff-index`. Its `--ignore-submodules=dirty` keeps git from running `git status` inside submodules, whose own `filter.*` config `hasFilters` does not see.
 - Read file contents through `readPlain`, which refuses links, devices and large files.
 
-**Watching.** `watcher.ts` spawns `watch.cjs` under Node, or returns `watchPaths` from `classic.SessionStart` when Node is missing. Both cover only tracked paths of the session's own checkout, because Claude Code's watcher costs memory per file, ignored files included, and whole checkouts cost gigabytes. `watch.cjs` stays a separate file: the plugin directory's checklist flags inline `node -e`.
+**Watching.** `watcher.ts` spawns `watch.cjs` under Node, or returns `watchPaths` from `classic.SessionStart` when Node is missing. Both cover only tracked paths, because Claude Code's watcher costs memory per file, ignored files included, and whole checkouts cost gigabytes. The Node process also covers the other listed projects (about 2 MB for a 7,000-file repository); `watchPaths` covers only the session's own checkout. `watch.cjs` stays a separate file: the plugin directory's checklist flags inline `node -e`.
 
 **Other plugins.** `$.changes.list`, `actions` and `act` are called through `$` so other plugins' hooks run. `types/index.d.ts` is the public contract they compile against.
 
 ## Tests
 
-- `pane`, `files`, `watching` and `worktrees` (`tests/*.test.ts`) run each test on the `terminal` and `desktop` surfaces. `engine(on)` in `tests/engine.ts` fakes the engine, and file names drive it: `new*` is untracked, `gone*` deleted, `lost*` has no patch, `*.png` is binary.
+- `pane`, `files`, `watching`, `worktrees` and `projects` (`tests/*.test.ts`) run each test on the `terminal` and `desktop` surfaces. `engine(on)` in `tests/engine.ts` fakes the engine, and file names drive it: `new*` is untracked, `gone*` deleted, `lost*` has no patch, `*.png` is binary. Any path under `/work/<name>` or `/old/<name>` is a repository of its own.
 - `tests/units.test.ts` covers the pure functions, including git output parsing (`parse.ts`), settings and row text (`rows.ts`).
 - The kit cannot press keys. Keyboard, mouse and real file-watching behaviour is covered only by `tests/live-smoke.sh`, which can drop held-key checks on a loaded machine.
 

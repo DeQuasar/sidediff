@@ -4,7 +4,7 @@ import { newFilePatch } from '../hooks/cache'
 import { MOVES_BRANCH } from '../hooks/edits'
 import { ROW_KEY, rowOf } from '../hooks/keys'
 import { nameStatus, numstat, patches } from '../hooks/parse'
-import { projectLines, projectNames } from '../hooks/projects'
+import { ownerOf, projectLines, projectNames } from '../hooks/projects'
 import { copyName, fileRow, projectRow, titleLine } from '../hooks/rows'
 import { sliceDiff, windowOf } from '../hooks/slice'
 import { clip, INITIAL, readSettings, settings, windowTop } from '../hooks/store'
@@ -195,4 +195,12 @@ test('a project line is a row the arrows know', async () => {
   expect(rowOf('project1')).toBeNull()
   expect(ROW_KEY.test('project1')).toBe(true)
   expect(ROW_KEY.test('more')).toBe(true)
+})
+
+test('a file in a repository inside another belongs to the inner one', async () => {
+  const rows = ['/r', '/r/api', '/other'].map(path => ({ path, branch: '', isTouched: true }))
+
+  expect(ownerOf(rows, '/r/api/a.ts')).toBe('/r/api')
+  expect(ownerOf(rows, '/r/apis/a.ts')).toBe('/r')
+  expect(ownerOf(rows, '/elsewhere/a.ts')).toBeUndefined()
 })

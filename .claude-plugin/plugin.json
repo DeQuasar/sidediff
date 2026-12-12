@@ -44,8 +44,8 @@
     },
     "follow_edits": {
       "type": "boolean",
-      "title": "Follow edits across worktrees",
-      "description": "Switch the pane to another worktree when Claude edits a file there",
+      "title": "Follow edits across worktrees and projects",
+      "description": "Switch the pane to another worktree or project when Claude edits a file there",
       "default": true
     },
     "base": {

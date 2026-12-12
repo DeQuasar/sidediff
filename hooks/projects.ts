@@ -10,6 +10,13 @@ const projectOf = (row: ChangesCopyRow): string => row.mainRoot ?? row.path
 export const hasProjects = (v: ChangesView): boolean =>
   v.copy !== null && !v.isDemo && new Set(v.copies.map(projectOf)).size > 1
 
+export function ownerOf(rows: readonly ChangesCopyRow[], path: string): string | undefined {
+  return rows
+    .map(row => row.path)
+    .filter(root => path.startsWith(`${root}/`))
+    .sort((a, b) => b.length - a.length)[0]
+}
+
 export function projectLines(
   v: ChangesView,
   editedAt: (root: string) => number = lastEdit,

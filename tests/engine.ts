@@ -42,10 +42,12 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     numstat?: string
     line?: string
     spawns: string[]
+    paths: string[]
   } = {
     hasNode: false,
     root: '/plugin',
     spawns: [],
+    paths: [],
   }
   const detected: string[] = []
   const gone = new Set<string>()
@@ -88,6 +90,7 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   }))
   on('process.spawn', async function* (_, e) {
     fast.spawns.push(e.argv.slice(0, 2).join(' '))
+    fast.paths = JSON.parse(String(e.input ?? '[]'))
     const line = fast.spawns.length === 1 ? fast.line : undefined
     if (line !== undefined) yield { stream: 'stdout' as const, text: line }
 

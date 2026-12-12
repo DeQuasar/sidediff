@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { API, driver, engine, HOME, OTHER, settle } from './engine'
 
@@ -135,6 +135,30 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await redrawn($)
 
     expect((await ui.find({ type: 'Button', key: 'project0' }))?.text).toMatch(/1 file \+1/)
+    await ui.unmount()
+  })
+
+  test(`a file changed outside Claude recounts its folded project (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.fast.hasNode = true
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    const before = seen.fast.spawns.length
+    await edit($, `${API}/auth.ts`)
+    await clock.settle()
+    expect(seen.fast.spawns.length).toBeGreaterThan(before)
+    expect(seen.fast.paths.some(path => path.startsWith(`${HOME}/`))).toBe(true)
+    expect(seen.fast.paths.some(path => path.startsWith(`${API}/`))).toBe(true)
+
+    seen.listed[HOME] = ['a.ts']
+    await $.classic.FileChanged({ file_path: `${HOME}/b.ts`, event: 'change' })
+    await clock.advance(1000)
+    await clock.settle()
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'project0' }))?.text).toMatch(/^› repo .*1 file/)
+    expect((await ui.find({ type: 'Button', key: 'project1' }))?.text).toMatch(/^▾ api/)
     await ui.unmount()
   })
 

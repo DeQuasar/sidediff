@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: tests/live-smoke.sh [plugin folder]   (needs tmux; sends one Haiku prompt)
+# Usage: tests/live-smoke.sh [plugin folder]   (needs tmux; sends two Haiku prompts)
 # shellcheck disable=SC2329 # has, lacks and row are called through check
 set -u
 PLUGIN=$(cd "${1:-$(dirname "$0")/..}" && pwd)
@@ -12,14 +12,17 @@ mkdir -p "$WORK/repo" && cd "$WORK/repo" || exit 1
 git init -q -b main
 for f in a b c d e f g h i j k l; do printf 'one\ntwo\n' > $f.txt; done
 git add . && git -c user.name=smoke -c user.email=smoke@example.com commit -qm init
-echo 'wt/' > .git/info/exclude
+printf 'wt/\napi/\n' > .git/info/exclude
+git init -q -b main api
+echo one > api/api.txt
+git -C api add . && git -C api -c user.name=smoke -c user.email=smoke@example.com commit -qm init
 git worktree add -q -b feat/x wt/x
 for f in a b c d e f g h i j k l; do echo changed >> $f.txt; done
 seq 1 120 | sed 's/^/line /' >> a.txt
 echo changed >> wt/x/a.txt
 
 tmux new-session -d -s $S -x 170 -y 45 -c "$WORK/repo" \
-  "claude --model haiku --settings '{\"env\":{\"CLAUDE_CODE_PLUGIN_DIRS\":\"$PLUGIN\"}}'"
+  "claude --model haiku --settings '{\"env\":{\"CLAUDE_CODE_PLUGIN_DIRS\":\"$PLUGIN\"},\"permissions\":{\"allow\":[\"Edit(/$WORK/repo/**)\"]}}'"
 
 screen() { tmux capture-pane -t $S -p; }
 await() {
@@ -90,6 +93,7 @@ key Tab
 check 'Tab enters the list' eval 'pane | grep -q "▸ M b.txt"'
 key BTab; tmux send-keys -t $S -l 'q'; sleep 1.5
 check 'Shift+Tab goes back to search' has 3 '0 of 12'
+tmux send-keys -t $S -N 6 BSpace; sleep 1
 key Escape; tmux send-keys -t $S -l 'zz'; sleep 0.7
 check 'Escape hands the keyboard back to the prompt' eval 'screen | grep -q "❯.zz"'
 
@@ -117,6 +121,30 @@ git -C "$WORK/repo" worktree remove --force wt/x
 await 'feat/outside' 40
 check 'a worktree removed outside Claude hands the pane back' has 2 'feat/outside'
 check 'the removed worktree leaves the header' lacks 2 'feat/x'
+
+for f in a b c d e f g h i j k l; do echo again >> "$WORK/repo/$f.txt"; done
+await '13 files' 20
+key Escape; key C-u
+tmux send-keys -t $S -l "Append the line zz with the Edit tool to $WORK/repo/api/api.txt, one edit only. The earlier edits are done: change no other file."
+tmux send-keys -t $S Enter
+await '▾ api · main' 120
+sleep 2
+check 'an edit in a second project opens it' eval 'pane | grep -q "▾ api · main .*1 file +1 -0"'
+check 'the first project folds to one line' eval 'pane | grep -q "› repo · feat/outside   *13 files +13 -0"'
+check 'the header counts the projects' has 2 '2 projects'
+click 20 "$(file_row 'M api.txt')"; key Up; key Up; key Enter; sleep 2
+check 'Up reaches the folded project and Enter opens it' eval 'pane | grep -q "▾ repo"'
+at=$(file_row '▾ repo')
+wheel 20 "$((at + 3))" 65; wheel 20 "$((at + 3))" 65
+check 'the wheel scrolls the open project' has "$((at + 1))" '↑'
+echo outside >> "$WORK/repo/api/api.txt"
+await '› api · main .*1 file +2 -0' 20
+check 'an edit made outside Claude recounts a folded project' eval 'pane | grep -q "› api .*1 file +2 -0"'
+key Up; key Enter; sleep 2
+check 'Up wraps to the last project' eval 'pane | grep -q "▾ api"'
+click 20 "$(file_row '› repo')"; sleep 2
+check 'a click opens a folded project' eval 'pane | grep -q "▾ repo"'
+check 'one watcher covers both projects' test "$(pgrep -lP "$top" | grep -c ' node$')" -eq 1
 
 echo
 [ $fails -eq 0 ] && echo 'live smoke: all passed' || echo "live smoke: $fails failed"

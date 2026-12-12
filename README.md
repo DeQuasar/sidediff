@@ -39,8 +39,10 @@ box, then Plugins, Add marketplace with `DeQuasar/sidediff`, then Add plugin.
 - **Follows worktrees.** When Claude or one of its agents edits a file in
   another worktree, the pane switches to it. A dropdown on the branch name
   lists the worktrees this session has edited.
+- **Holds several projects.** Edit files in more than one repository and each
+  gets a line with its branch and totals. One is open at a time.
 - **Searches.** One box filters by file name, searches inside the diffs, and
-  finds matches in the rest of the repository.
+  finds matches in the rest of the open repository.
 - **Works by mouse or keyboard.** Click, scroll, Tab and arrows all do what
   you would expect.
 - **Extends.** Other plugins can filter the list, badge files and add buttons
@@ -61,6 +63,7 @@ keyboard in its search box.
 | Wheel anywhere else | Scrolls the diff |
 | Click the branch name | Opens the worktree list; click it again to close |
 | Click a worktree | Switches the pane to it |
+| Click a project | Opens it and folds the one that was open |
 
 ### Keyboard
 
@@ -69,17 +72,17 @@ Give the pane the keyboard with a click, `/changes` or ctrl+x tab.
 | Key | Result |
 | --- | --- |
 | Tab, Shift+Tab | Move between the branch, the search box, the file list and the code |
-| ↑ ↓ in the file list | Move between files, wrapping at the ends |
+| ↑ ↓ in the file list | Move between files, and projects when there are several, wrapping at the ends |
 | ↑ ↓ on the code | Scroll the diff |
 | ↓ on the branch | Opens the worktree list |
 | Enter on a file | Pins it and shows up to 3000 lines |
-| Enter on a worktree | Switches to it |
+| Enter on a worktree or a project | Switches to it |
 | Esc | Closes the worktree list, or hands the keyboard back to the prompt |
 
 ### Following and pinning
 
-The pane follows the file Claude last edited. Picking a file or a worktree
-yourself pins it, shown as `pinned` in the header, until your next prompt.
+The pane follows the file Claude last edited. Picking a file, a worktree or a
+project yourself pins it, shown as `pinned` in the header, until your next prompt.
 
 ### Worktrees
 
@@ -91,6 +94,29 @@ commands does not appear.
 When the session moves to another worktree the pane goes with it, and when the
 worktree it shows is removed it returns to the session's own.
 
+### Projects
+
+When Claude edits files in a second repository, the pane lists both:
+
+```
+2 projects · uncommitted
+▾ sidediff · main          3 files +36 -9
+  ▸ M hooks/pane.tsx               +30 -8
+    M hooks/rows.ts                 +4 -1
+    A hooks/projects.ts             +2 -0
+› api · feat/login         2 files +12 -0
+```
+
+The open project shows its files in the usual scrolling list, and every other
+one takes a single line. An edit in a folded project opens it, unless you
+pinned another. A worktree of a listed project gets its own line. Past five
+lines, the least recently edited fold into `+2 more`. Search covers the open
+project only.
+
+This also works when the session starts in a plain folder that holds several
+repositories: the pane lists nothing until Claude edits a file in one of them. A
+repository changed only through shell commands does not appear.
+
 ### Changes made outside Claude
 
 Files changed outside Claude, such as a save in your editor or another
@@ -98,8 +124,9 @@ session's edits, show within about a tenth of a second. The plugin runs a small
 Node watcher for this, and falls back to Claude Code's file watcher (about a
 second and a half) when Node 20 or later isn't installed.
 
-The watcher covers only the session's own checkout, and only paths git tracks
-outside ignored folders, so `node_modules`, build output and nested worktrees
+The watcher covers the session's own checkout, and every listed project when
+there are several (with Node only). It watches only paths git tracks outside
+ignored folders, so `node_modules`, build output and nested worktrees
 cost nothing. It picks up the new set of tracked files after a commit or a
 checkout. A new untracked file directly in the repository's top folder shows
 at the next refresh.
@@ -126,7 +153,7 @@ Set these in `/config`, under the plugin's name.
 | `list_rows` | 8 | Files the list shows at once (3 to 30) |
 | `preview_lines` | 400 | Diff lines shown before a file is pinned (50 to 3000) |
 | `open_at_start` | true | Open the pane when a session starts; when off, `/changes` opens it |
-| `follow_edits` | true | Switch worktree when Claude edits a file in another one |
+| `follow_edits` | true | Switch worktree or project when Claude edits a file in another one |
 | `watch_seconds` | 5 | How often the open pane checks whether the branch, commit or session folder changed outside Claude; 0 turns it off |
 | `cooldown_seconds` | 0.25 | The least time between refreshes caused by files changing outside Claude; a change during the gap shows when it ends (0 to 30, decimals allowed) |
 | `list_ends` | `wrap` | What ↑↓ do at the ends of the file list: `wrap` to the other end, `stop`, or `leave` to move on to the search box or the code |
@@ -224,7 +251,8 @@ through a shell:
   - `grep` for the repository search.
 - **`node`**, when Node 20 or later is installed, running the plugin's own
   `hooks/watch.cjs`. It runs once with `--probe` to check the Node version, and
-  then as one process per session that watches the checkout's tracked files.
+  then as one process per session that watches the tracked files of the
+  session's checkout and of any other projects the pane lists.
   The watcher reads file timestamps and sizes, not contents, prints the paths
   that changed, and exits with the session.
 
@@ -264,7 +292,7 @@ through `$` on purpose, so that other plugins' hooks on those events run.
 
 - The pane is written for the terminal. Its tests pass on the desktop app's
   surface too, but it has not been tried in the desktop app.
-- A worktree changed only through shell commands does not join the dropdown.
+- A worktree or project changed only through shell commands is not listed.
 - A worktree the plugin diffs with `git diff` itself shows a rename as a delete
   plus an add, and lists at most 200 untracked files. A checkout whose own git
   config sets `filter.*` commands is not diffed that way at all.
@@ -290,7 +318,8 @@ signed-in Claude Code that trusts the folder, and sends no prompt.
 pane on both the terminal and the desktop surface. The kit cannot press keys, so
 `tests/live-smoke.sh` covers the rest: it starts a real session in tmux, in a
 throwaway repository, and drives it with mouse clicks, wheel ticks, keys and
-changes made outside Claude. It needs tmux and sends one Haiku prompt per run.
+changes made outside Claude. It needs tmux, sends two Haiku prompts per run, and
+lets that session edit files in the throwaway repository without asking.
 
 To run the plugin from a checkout, point `CLAUDE_CODE_PLUGIN_DIRS` at the folder
 or start Claude Code with `claude --plugin-dir <folder>`.
