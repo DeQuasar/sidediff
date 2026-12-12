@@ -174,7 +174,7 @@ calls the noun or hooks its events.
 
 | Event to hook | When it runs | What a hook can do |
 | --- | --- | --- |
-| `changes.list` | Every time the list is loaded | Filter or reorder `files`, or set a `badge` (up to 8 characters) on one |
+| `changes.list` | Every time the list is loaded, and when a folded project is counted (`copy` says which) | Filter or reorder `files`, or set a `badge` (up to 8 characters) on one |
 | `changes.actions` | After each load | Add `{ id, label, hotkey? }` buttons under the header (six at most) |
 | `changes.act` | When one of those buttons is pressed | Do the work for its own `id` |
 
