@@ -26,6 +26,7 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHA
 
 let touchedPath: string | undefined
 let lastHome: string | undefined
+let shownRoot: string | undefined
 
 export function touch(path: string): void {
   touchedPath = path
@@ -63,6 +64,7 @@ export async function adopt(
   copy: ChangesCopy,
   isCopyPinned: boolean,
 ): Promise<void> {
+  shownRoot = copy.root
   dropCache()
   await update($, view, v => ({
     ...v,
@@ -255,8 +257,10 @@ async function loadAll(
 export async function load($: EngineInterface, why: string): Promise<void> {
   const t0 = Date.now()
   let now = await read($, view)
+  if (shownRoot !== undefined && now.copy?.root !== shownRoot) now = await update($, view, v => v)
   if (now.copy !== null && !(await isAlive($, now.copy.root))) {
     const dead = now.copy.root
+    shownRoot = undefined
     untouch(dead)
     forget()
     dropCache()
@@ -303,7 +307,9 @@ export async function load($: EngineInterface, why: string): Promise<void> {
     void loadBranch($)
   }
   const root = copy.root
-  const isShownStill = async (): Promise<boolean> => (await read($, view)).copy?.root === root
+  shownRoot ??= root
+  const isShownStill = async (): Promise<boolean> =>
+    shownRoot === root && (await read($, view)).copy?.root === root
   const rel =
     touchedPath?.startsWith(`${copy.root}/`) === true
       ? touchedPath.slice(copy.root.length + 1)

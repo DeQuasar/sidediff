@@ -188,7 +188,8 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
       { path: OTHER, vcs: 'git', branch: 'feat/x' },
     ].filter(copy => !gone.has(copy.path)),
   )
-  on('vcs.diff', (_, e) => {
+  on('vcs.diff', async (_, e) => {
+    await slow.get(`diff:${e.path}`)
     diffs.push({ path: e.path, base: e.base, paths: e.paths, isStatOnly: e.isStatOnly })
     if (gone.has(e.path)) return { unknown: 'no such folder' }
     if (isRefusingOther && e.path === OTHER)
@@ -741,6 +742,56 @@ for (const surface of ['terminal', 'desktop'] as const) {
       expect(JSON.stringify(said)).not.toMatch(/Shown in the Changes pane/)
       await after.unmount()
     })
+
+  test(`a worktree picked while another loads never shows the other's files (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    await inOther($)
+    const releases: Record<string, () => void> = {}
+    for (const root of [HOME, OTHER])
+      seen.slow.set(
+        `diff:${root}`,
+        new Promise<void>(done => {
+          releases[root] = done
+        }),
+      )
+    const rest = async () => {
+      for (let turn = 0; turn < 20; turn += 1) await settle()
+    }
+    const pick = async (key: string) => {
+      let ui = await $.ui.mount(pane)
+      await ui.press({ key: 'copy' })
+      await ui.unmount()
+      await rest()
+      ui = await $.ui.mount(pane)
+      const pressed = ui.press({ key })
+      await rest()
+      await ui.unmount()
+
+      return () => pressed
+    }
+    const files = async () => {
+      await rest()
+      const ui = await $.ui.mount(pane)
+      const rows: string[] = []
+      for (const key of ['file0', 'file1', 'code'])
+        rows.push((await ui.find({ type: 'Button', key }))?.text ?? '')
+      await ui.unmount()
+
+      return rows.join('|')
+    }
+    const first = await pick('copy0')
+    const second = await pick('copy1')
+    expect(seen.diffs.length).toBeGreaterThan(0)
+    releases[HOME]?.()
+    expect(await files()).not.toMatch(/[abc]\.ts/)
+    releases[OTHER]?.()
+    await first()
+    await second()
+    const shown = await files()
+
+    expect(shown).toMatch(/x\.ts.*\|\|x\.ts/)
+    expect(seen.diffs.at(-1)?.path).toBe(OTHER)
+  })
 
   test(`a refused worktree that sets git filters is not read with git (${surface})`, async ($, on) => {
     engine(on, true, true)
