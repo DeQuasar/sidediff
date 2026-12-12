@@ -5,8 +5,8 @@ import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../type
 import { loadBranch } from './branch'
 import { cache, dropCache, newFileText, patchOf, prefetch, remember, useCache } from './cache'
 import { forget, isAlive, isTouched, sessionCopy, untouch } from './copies'
-import type { Found } from './git'
-import { diffOf, diffOne } from './git'
+import type { Found } from './diff'
+import { diffOf, diffOne } from './diff'
 import { record } from './perf'
 import { search } from './search'
 import {

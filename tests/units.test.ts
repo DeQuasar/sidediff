@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { newFilePatch } from '../hooks/cache'
-import { patches } from '../hooks/git'
+import { patches } from '../hooks/parse'
 import { sliceDiff, windowOf } from '../hooks/slice'
 import { clip, windowTop } from '../hooks/store'
 

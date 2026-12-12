@@ -6,7 +6,7 @@ import { listing, open, reload, selection } from './api'
 import { loadBranch } from './branch'
 import { copyOfFile, forget, isTouched, loadCopies, markTouched } from './copies'
 import { DEMO_FILES, DEMO_PATCH } from './demo'
-import { forgetRefusals } from './git'
+import { forgetRefusals } from './diff'
 import {
   COPY,
   COPY_KEY,

@@ -1,7 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile } from '../types'
-import { diffOf, readPlain } from './git'
+import { diffOf } from './diff'
+import { readPlain } from './git'
 import {
   CACHED_PATCHES,
   clip,
