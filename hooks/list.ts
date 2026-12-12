@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../types'
 import { cache, dropCache, newFileText, patchOf, prefetch, remember, useCache } from './cache'
-import type { Found } from './diff'
+import type { Found } from './counts'
 import { diffOf, diffOne } from './diff'
 import { record } from './perf'
 import { search } from './search'
