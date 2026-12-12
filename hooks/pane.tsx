@@ -1,9 +1,9 @@
 import type { Register } from 'claude-code'
 import { atom, read } from 'claude-code'
 
-import type { ChangesFile } from '../types'
 import { COPY, EDGE_BOTTOM, EDGE_TOP, hasCopyList, pickCopy, take, toggleCopies } from './keys'
 import { fpsLine, frame, verbose } from './perf'
+import { copyName, fileRow, titleLine } from './rows'
 import { search } from './search'
 import { show, showSnippet } from './show'
 import type { Pick } from './slice'
@@ -65,26 +65,8 @@ export function drawPane(on: Parameters<Register>[0]): void {
       await show($, path, true)
     }
     const width = Math.max(20, columns - 2)
-    const row = (f: ChangesFile): string => {
-      const mark = f.path === v.selected ? '▸' : ' '
-      const kind = f.status ?? (f.isUntracked ? 'A' : 'M')
-      const badge = f.badge ? `${f.badge.slice(0, 8)} ` : ''
-      const counts = `${badge}${f.isBinary ? 'binary' : `+${f.added} -${f.removed}`}`
-      const room = Math.max(4, width - counts.length - 5)
-      const path = f.path.length > room ? `…${f.path.slice(f.path.length - room + 1)}` : f.path
-
-      return `${mark} ${kind} ${path.padEnd(room)} ${counts}`
-    }
     const current = all.find(f => f.path === v.patchPath)
     const rule = '─'.repeat(width)
-    const title = (name: string, side: string): string => {
-      const room = width - side.length - 1
-      const cutName = name.length > room ? `…${name.slice(name.length - room + 1)}` : name
-
-      return `${cutName.padEnd(room)} ${side}`
-    }
-    const nameOf = (copy: { path: string; branch: string; isTouched: boolean }) =>
-      `${copy.branch || copy.path.slice(copy.path.lastIndexOf('/') + 1)}${copy.isTouched ? ' •' : ''}`
     const press = (id: string) => async () => {
       await $.changes.act({ id, copy: v.copy, selected: v.selected })
     }
@@ -110,7 +92,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
               key={`${COPY}${index}`}
               plain
               dimColor={copy.path !== v.copy?.root}
-              label={`${copy.path === v.copy?.root ? '▸' : ' '} ${nameOf(copy)}`}
+              label={`${copy.path === v.copy?.root ? '▸' : ' '} ${copyName(copy)}`}
               onPress={() => pickCopy($, copy.path)}
             />
           ))}
@@ -183,7 +165,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
             key={`file${first + index}`}
             plain
             dimColor={f.path !== v.selected}
-            label={row(f)}
+            label={fileRow(f, f.path === v.selected, width)}
             onPress={pick(f.path, `file${first + index}`)}
           />
         ))}
@@ -212,7 +194,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
         {(isSnippet || v.patchPath !== null) && <Text dimColor>{rule}</Text>}
         {isSnippet && v.snippet !== null && (
           <Button key={CODE} plain onPress={() => undefined}>
-            <Text bold>{title(`${v.snippet.path}:${v.snippet.line}`, '')}</Text>
+            <Text bold>{titleLine(`${v.snippet.path}:${v.snippet.line}`, '', width)}</Text>
           </Button>
         )}
         {isSnippet && v.snippet !== null && v.snippet.note !== '' && (
@@ -221,7 +203,11 @@ export function drawPane(on: Parameters<Register>[0]): void {
         {!isSnippet && v.patchPath !== null && (
           <Button key={CODE} plain onPress={() => undefined}>
             <Text bold>
-              {title(v.patchPath, current ? `+${current.added} -${current.removed}` : '')}
+              {titleLine(
+                v.patchPath,
+                current ? `+${current.added} -${current.removed}` : '',
+                width,
+              )}
             </Text>
           </Button>
         )}
