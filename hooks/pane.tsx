@@ -8,14 +8,21 @@ import { fpsLine, frame, verbose } from './perf'
 import { search } from './search'
 import type { Pick } from './slice'
 import { sliceCode, sliceDiff, windowOf } from './slice'
-import { CODE, HUNK, INITIAL, MATCH_ROWS, PANE, settings, visible, windowTop } from './store'
+import {
+  CODE,
+  FILES_SHAPE,
+  HUNK,
+  INITIAL,
+  MATCH_ROWS,
+  PANE,
+  settings,
+  VIEW_SHAPE,
+  visible,
+  windowTop,
+} from './store'
 
-const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-3',
-})
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 export const list = { from: 0, to: 0, total: 0 }
 

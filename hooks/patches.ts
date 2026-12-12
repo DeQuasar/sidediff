@@ -22,6 +22,7 @@ import { record, skip, timed } from './perf'
 import { search } from './search'
 import {
   clip,
+  FILES_SHAPE,
   INITIAL,
   NEW_FILE_BYTES,
   PANE,
@@ -30,17 +31,14 @@ import {
   SNIPPET_LINES,
   same,
   settings,
+  VIEW_SHAPE,
   visible,
   windowTop,
 } from './store'
 import { watchNatively } from './watcher'
 
-const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-3',
-})
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 let isBusy = false
 let isStale = false

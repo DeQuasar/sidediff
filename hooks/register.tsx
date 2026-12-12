@@ -22,15 +22,11 @@ import {
 import { drawPane, list } from './pane'
 import { noticed, refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
-import { CODE, INITIAL, PANE, settings, TITLE, visible } from './store'
+import { CODE, FILES_SHAPE, INITIAL, PANE, settings, TITLE, VIEW_SHAPE, visible } from './store'
 import { nodeWorks, watchedOf } from './watcher'
 
-const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-3',
-})
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 const TOOL = 'mcp__changes__show_code'
 

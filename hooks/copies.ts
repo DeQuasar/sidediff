@@ -2,11 +2,9 @@ import type { EngineInterface } from 'claude-code'
 import { atom, read, update } from 'claude-code'
 
 import type { ChangesCopy, ChangesCopyRow } from '../types'
-import { INITIAL, same } from './store'
+import { INITIAL, same, VIEW_SHAPE } from './store'
 
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 const known = new Map<string, ChangesCopy | null>()
 const touched = new Set<string>()

@@ -5,11 +5,9 @@ import type { ChangesMatch } from '../types'
 import { cache, fillCache } from './cache'
 import { shownCopy } from './copies'
 import { git } from './git'
-import { INITIAL, same } from './store'
+import { INITIAL, same, VIEW_SHAPE } from './store'
 
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 const GREP_WAIT_MS = 150
 

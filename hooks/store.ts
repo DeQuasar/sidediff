@@ -47,6 +47,9 @@ export const INITIAL: ChangesView = {
   snippet: null,
 }
 
+export const FILES_SHAPE = { shape: 'files-3' }
+export const VIEW_SHAPE = { shape: 'view-5' }
+
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 export function clip(text: string, max: number): string {

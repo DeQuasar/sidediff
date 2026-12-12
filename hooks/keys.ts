@@ -4,14 +4,21 @@ import { atom, read, update } from 'claude-code'
 import type { ChangesView } from '../types'
 import { copyAt } from './copies'
 import { show, showSnippet, switchCopy } from './patches'
-import { CODE, INITIAL, MATCH_ROWS, PANE, settings, TITLE, visible, windowTop } from './store'
+import {
+  CODE,
+  FILES_SHAPE,
+  INITIAL,
+  MATCH_ROWS,
+  PANE,
+  settings,
+  TITLE,
+  VIEW_SHAPE,
+  visible,
+  windowTop,
+} from './store'
 
-const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-3',
-})
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 export const COPY = 'copy'
 export const COPY_KEY = /^copy\d*$/

@@ -3,14 +3,10 @@ import { atom, read } from 'claude-code'
 
 import type { ChangesListing, ChangesOpenArgs, ChangesSelection } from '../types'
 import { refresh, show, showSnippet } from './patches'
-import { INITIAL, PANE, TITLE } from './store'
+import { FILES_SHAPE, INITIAL, PANE, TITLE, VIEW_SHAPE } from './store'
 
-const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-3',
-})
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 export async function listing($: EngineInterface): Promise<ChangesListing> {
   const v = await read($, view)
