@@ -13,6 +13,7 @@ export const PLAIN = [
   '--no-color',
   '--src-prefix=a/',
   '--dst-prefix=b/',
+  '--ignore-submodules=dirty',
 ]
 
 const BRANCH_NAME = /^(?!-)[\w./-]+$/
@@ -52,9 +53,7 @@ export async function statuses($: EngineInterface, ask: Ask): Promise<Map<string
   const only = ask.paths && ask.paths.length > 0 ? ask.paths : []
   const text = await git($, ask.path, [
     'diff-index',
-    '--no-ext-diff',
-    '--no-textconv',
-    '--no-renames',
+    ...PLAIN,
     '--name-status',
     '-z',
     ...from,

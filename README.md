@@ -209,10 +209,12 @@ Two programs, both by name with arguments the plugin builds itself, never
 through a shell:
 
 - **`git`**, read-only, in the repositories the session works in:
-  - `diff-index` and `diff --name-status` for the file list and diffs of a
-    worktree Claude Code declines to diff, such as a linked worktree other than
-    the session's own. These run with fsmonitor, hooks, external diff tools,
-    textconv and lazy fetches switched off.
+  - `diff-index` for file statuses, the diff of a file Claude just edited,
+    patches Claude Code leaves out, and worktrees it declines to diff, such as
+    a linked worktree other than the session's own. It runs with fsmonitor,
+    hooks, external diff tools, textconv and lazy fetches switched off, and
+    does not look for uncommitted edits inside submodules, whose git settings
+    could run commands.
   - `ls-files` for untracked files, and, with `ls-tree` and two `rev-parse`
     calls, for the list of tracked paths the watcher covers.
   - `rev-parse`, `branch --show-current`, `symbolic-ref` and `merge-base` to
