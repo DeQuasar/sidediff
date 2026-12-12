@@ -26,11 +26,11 @@ Use the `check` skill before a commit or PR. Releases go through `/release`; the
 
 ## Architecture
 
-`hooks/register.tsx` is the entry point: it registers every hook and adds the `$.changes` noun, leaving the work to the other modules. The noun gets placeholders in `engine.create`, and the `changes.*` hooks answer the real calls (`api.ts`).
+`hooks/register.tsx` is the entry point: it registers the hooks and adds the `$.changes` noun, leaving the work to the other modules: `command.ts` answers `/changes`, `showcode.ts` the `show_code` tool, `edits.ts` follows Claude's edits, and `input.ts` registers the pane's focus, key and wheel hooks. Keep matcher values such as `TOOL` as literals in the file that calls `on`, or `claude plugin validate` reports them as `?`. The noun gets placeholders in `engine.create`, and the `changes.*` hooks answer the real calls (`api.ts`).
 
 **State.** Two atoms hold everything the pane draws: `files` (the list) and `view` (selection, patch, worktree, query and so on). `pane.tsx` only renders them. Each module that uses an atom declares it again, because the engine refuses to load a module that reads an imported atom. The `shape` tags are shared: when `ChangesFile` or `ChangesView` in `types/index.d.ts` changes, raise `FILES_SHAPE` or `VIEW_SHAPE` in `store.ts`, so state stored by an older version is declined. Caches, focus and timers are module-level variables, not atoms.
 
-**Refresh.** Everything funnels into `refresh()` in `refresh.ts`, which runs one load at a time and repeats if asked again meanwhile. `load()` in `load.ts` settles which worktree to show, then takes one of two paths:
+**Refresh.** Everything funnels into `refresh()` in `refresh.ts`, which runs one load at a time and repeats if asked again meanwhile. `load()` in `load.ts` settles which worktree to show, then takes one of two paths in `list.ts`:
 
 - `loadOne`: one known file changed. Merges that file into the list.
 - `loadAll`: reloads the list and falls back from uncommitted changes to the whole branch when `base` is `auto`.
@@ -39,9 +39,9 @@ Triggers are `tool.call` after Claude's edits, the file watcher (`noticed` then 
 
 Loads are asynchronous and the user can move on mid-load. After each await, code checks that its result is still wanted (`isShownStill`, `asked`, `picked`, the cache `generation`) before writing state. Keep that check in new async paths, and make it inside the `update` callback or against a module-level counter: while a hook is still running, every `read` in it returns the state as it was at one moment, so reading again after an await misses what another event wrote. `load.ts` keeps `shownRoot` for this, and `load()` writes `view` back unchanged when its first read disagrees, because `update` does get the current value.
 
-**Showing.** `show.ts` puts one file's diff or a code snippet in the pane. Imports go one way, `refresh.ts` to `load.ts`, and neither `load.ts` nor `show.ts` imports `refresh.ts`.
+**Showing.** `show.ts` puts one file's diff or a code snippet in the pane. Imports go one way, `refresh.ts` to `load.ts` to `list.ts`; none of these, nor `show.ts`, imports `refresh.ts`.
 
-**Diffs.** `diff.ts` asks `$.vcs.diff` first and runs git itself only for the fast one-file read, for patches the engine left out, and for linked worktrees the engine refuses. `parse.ts` turns git's output into data. The plugin's own git calls must stay read-only and unable to run repository code; `git.ts` holds what keeps them so:
+**Diffs.** `diff.ts` asks `$.vcs.diff` first and runs git itself (`gitdiff.ts`) only for the fast one-file read, for patches the engine left out, and for linked worktrees the engine refuses. `counts.ts` adds line counts and statuses, and `parse.ts` turns git's output into data. The plugin's own git calls must stay read-only and unable to run repository code; `git.ts` holds what keeps them so:
 
 - Go through `git()`, which applies `SAFE` and `ENV`.
 - Use `diff-index`; plain `git diff` rewrites the index even with `GIT_OPTIONAL_LOCKS=0`.
@@ -54,7 +54,7 @@ Loads are asynchronous and the user can move on mid-load. After each await, code
 
 ## Tests
 
-- `tests/changes.test.tsx` runs each test on the `terminal` and `desktop` surfaces. `engine(on)` at the top fakes the engine, and file names drive it: `new*` is untracked, `gone*` deleted, `lost*` has no patch, `*.png` is binary.
+- `pane`, `files`, `watching` and `worktrees` (`tests/*.test.ts`) run each test on the `terminal` and `desktop` surfaces. `engine(on)` in `tests/engine.ts` fakes the engine, and file names drive it: `new*` is untracked, `gone*` deleted, `lost*` has no patch, `*.png` is binary.
 - `tests/units.test.ts` covers the pure functions, including git output parsing (`parse.ts`), settings and row text (`rows.ts`).
 - The kit cannot press keys. Keyboard, mouse and real file-watching behaviour is covered only by `tests/live-smoke.sh`, which can drop held-key checks on a loaded machine.
 

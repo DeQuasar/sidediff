@@ -284,8 +284,8 @@ during an interactive session, so when they are missing or from another Claude
 Code version the script starts a session in tmux to get them. It needs tmux and a
 signed-in Claude Code that trusts the folder, and sends no prompt.
 
-`claude plugin test .` runs the kit tests in `tests/changes.test.tsx`, each on
-the terminal and the desktop surface. The kit cannot press keys, so
+`claude plugin test .` runs the kit tests in `tests/*.test.ts`, those for the
+pane on both the terminal and the desktop surface. The kit cannot press keys, so
 `tests/live-smoke.sh` covers the rest: it starts a real session in tmux, in a
 throwaway repository, and drives it with mouse clicks, wheel ticks, keys and
 changes made outside Claude. It needs tmux and sends one Haiku prompt per run.
