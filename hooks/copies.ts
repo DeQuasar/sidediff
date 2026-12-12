@@ -8,6 +8,8 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHA
 
 const known = new Map<string, ChangesCopy | null>()
 const touched = new Set<string>()
+const edits = new Map<string, number>()
+let edited = 0
 
 export function folderOf(path: string): string {
   const at = path.lastIndexOf('/')
@@ -21,6 +23,12 @@ export function forget(): void {
 
 export function markTouched(root: string): void {
   touched.add(root)
+  edited += 1
+  edits.set(root, edited)
+}
+
+export function lastEdit(root: string): number {
+  return edits.get(root) ?? 0
 }
 
 export function untouch(root: string): void {
@@ -48,7 +56,13 @@ export async function copyAt($: EngineInterface, folder: string): Promise<Change
   let copy: ChangesCopy | null = null
   try {
     const found = await $.vcs.detect({ path: folder })
-    if (found) copy = { root: found.root, vcs: found.vcs, branch: found.branch ?? '' }
+    if (found)
+      copy = {
+        root: found.root,
+        vcs: found.vcs,
+        branch: found.branch ?? '',
+        mainRoot: found.mainRoot ?? found.root,
+      }
   } catch {
     return null
   }
@@ -68,35 +82,54 @@ export async function copyOfFile(
   return copyAt($, folderOf(filePath))
 }
 
-export async function loadCopies($: EngineInterface, shown: ChangesCopy): Promise<void> {
-  let rows: ChangesCopyRow[] = []
-  const before = (await read($, view)).copies
-  for (const row of before) if (row.isTouched) touched.add(row.path)
-  try {
-    const home = (await sessionCopy($))?.root
-    const listed = await $.vcs.list({ path: shown.root })
-    const rank = (row: ChangesCopyRow): number => (row.path === home ? 0 : 1)
-    rows = listed
-      .map(copy => ({
-        path: copy.path,
-        branch: copy.branch ?? '',
-        isTouched: touched.has(copy.path),
-      }))
-      .filter(row => row.path === home || row.isTouched || row.path === shown.root)
-      .sort((a, b) => rank(a) - rank(b) || (a.branch || a.path).localeCompare(b.branch || b.path))
-  } catch {
-    rows = []
+async function rowAt($: EngineInterface, root: string): Promise<ChangesCopyRow | null> {
+  const found = await $.vcs.detect({ path: root }).catch(() => null)
+  if (found?.root !== root) return null
+
+  return {
+    path: root,
+    branch: found.branch ?? '',
+    isTouched: touched.has(root),
+    mainRoot: found.mainRoot ?? found.root,
   }
-  if (!rows.some(row => row.path === shown.root))
-    rows = [
-      {
-        path: shown.root,
-        branch: shown.branch,
-        isTouched: touched.has(shown.root),
-      },
-      ...rows,
-    ]
-  if (!same(rows, before)) await update($, view, v => ({ ...v, copies: rows }))
+}
+
+export async function loadCopies($: EngineInterface, shown: ChangesCopy): Promise<void> {
+  for (const row of (await read($, view)).copies) if (row.isTouched) touched.add(row.path)
+  const home = (await sessionCopy($).catch(() => null))?.root
+  const listed = await $.vcs.list({ path: shown.root }).catch(() => [])
+  const roots = [...new Set([...(home === undefined ? [] : [home]), ...touched, shown.root])]
+  const found = await Promise.all(
+    roots.map(async (root): Promise<ChangesCopyRow | null> => {
+      const copy = listed.find(one => one.path === root)
+      if (copy === undefined && root !== shown.root) return rowAt($, root)
+
+      return {
+        path: root,
+        branch: copy ? (copy.branch ?? '') : shown.branch,
+        isTouched: touched.has(root),
+        mainRoot: shown.mainRoot ?? shown.root,
+      }
+    }),
+  )
+  const rows = found.filter(row => row !== null)
+  const projects = [...new Set(rows.map(row => row.mainRoot))]
+  const rank = (row: ChangesCopyRow): number => (row.path === home ? 0 : 1)
+  rows.sort(
+    (a, b) =>
+      projects.indexOf(a.mainRoot) - projects.indexOf(b.mainRoot) ||
+      rank(a) - rank(b) ||
+      (a.branch || a.path).localeCompare(b.branch || b.path),
+  )
+  await update($, view, v => {
+    const copies = rows.map(row => {
+      const totals = v.copies.find(one => one.path === row.path)?.totals
+
+      return totals === undefined ? row : { ...row, totals }
+    })
+
+    return same(copies, v.copies) ? v : { ...v, copies }
+  })
 }
 
 export async function shownCopy($: EngineInterface): Promise<ChangesCopy | null> {

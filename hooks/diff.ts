@@ -1,6 +1,6 @@
 import type { EngineInterface, VcsDiffResult } from 'claude-code'
 
-import { sessionCopy } from './copies'
+import { isTouched, sessionCopy } from './copies'
 import type { Diffed } from './counts'
 import { counted } from './counts'
 import { forgetFilters, git, hasFilters, isFiltered } from './git'
@@ -61,12 +61,11 @@ async function diffOfAny($: EngineInterface, ask: Ask): Promise<VcsDiffResult> {
     if (ask.vcs !== 'git') return core
     const isRefused = /layout, settings or git was refused/.test(core.unknown ?? '')
     const home = await sessionCopy($)
-    if (home === null || (!isRefused && home.root === ask.path)) return core
-    try {
-      const ours = await $.vcs.list({ path: home.root })
+    if (!isRefused && home?.root === ask.path) return core
+    if (!isRefused || !isTouched(ask.path)) {
+      if (home === null) return core
+      const ours = await $.vcs.list({ path: home.root }).catch(() => [])
       if (!ours.some(copy => copy.path === ask.path)) return core
-    } catch {
-      return core
     }
     if (isRefused) refused.add(ask.path)
   }

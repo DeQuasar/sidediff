@@ -2,11 +2,12 @@ import { expect, test } from 'claude-code/testing'
 
 import { newFilePatch } from '../hooks/cache'
 import { MOVES_BRANCH } from '../hooks/edits'
-import { rowOf } from '../hooks/keys'
+import { ROW_KEY, rowOf } from '../hooks/keys'
 import { nameStatus, numstat, patches } from '../hooks/parse'
-import { copyName, fileRow, titleLine } from '../hooks/rows'
+import { projectLines, projectNames } from '../hooks/projects'
+import { copyName, fileRow, projectRow, titleLine } from '../hooks/rows'
 import { sliceDiff, windowOf } from '../hooks/slice'
-import { clip, readSettings, settings, windowTop } from '../hooks/store'
+import { clip, INITIAL, readSettings, settings, windowTop } from '../hooks/store'
 
 const whole = (total: number): [number, number] => [0, total]
 
@@ -162,4 +163,36 @@ test('a title keeps its counts at the right edge, and a worktree is named by bra
 test('only git commands that can move the branch are noticed', async () => {
   expect(MOVES_BRANCH.test('cd x && git -C y switch main')).toBe(true)
   expect(MOVES_BRANCH.test('git status; echo commit')).toBe(false)
+})
+
+test('a project line fits its width and counts its files', async () => {
+  const totals = { files: 2, added: 12, removed: 0 }
+
+  expect(projectRow('›', 'api · main', totals, 40)).toBe('› api · main              2 files +12 -0')
+  expect(projectRow('›', 'a-very-long-project-name · main', totals, 30)).toHaveLength(30)
+  expect(projectRow('›', 'api', { files: 1, added: 1, removed: 0 }, 30)).toMatch(/1 file \+1 -0$/)
+  expect(projectRow('›', 'api', { files: 0, added: 0, removed: 0 }, 30)).toMatch(/no changes$/)
+})
+
+test('projects with the same folder name show their parent too', async () => {
+  const row = (path: string, mainRoot = path) => ({ path, mainRoot, branch: '', isTouched: true })
+  const names = projectNames([row('/work/api'), row('/old/api'), row('/wt/x', '/work/web')])
+
+  expect([...names.values()]).toEqual(['work/api', 'old/api', 'web'])
+})
+
+test('the open project is never folded away', async () => {
+  const copies = [1, 2, 3, 4, 5, 6, 7].map(n => ({ path: `/p${n}`, branch: '', isTouched: true }))
+  const v = { ...INITIAL, copies, copy: { root: '/p1', vcs: 'git', branch: '' } }
+  const lines = projectLines(v, root => Number(root.slice(2)))
+
+  expect(lines.open?.row.path).toBe('/p1')
+  expect(lines.after.map(({ row }) => row.path)).toEqual(['/p4', '/p5', '/p6', '/p7'])
+  expect(lines.hidden).toBe(2)
+})
+
+test('a project line is a row the arrows know', async () => {
+  expect(rowOf('project1')).toBeNull()
+  expect(ROW_KEY.test('project1')).toBe(true)
+  expect(ROW_KEY.test('more')).toBe(true)
 })

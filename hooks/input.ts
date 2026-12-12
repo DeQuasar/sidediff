@@ -8,9 +8,12 @@ import {
   EDGE_BOTTOM,
   EDGE_TOP,
   focusOn,
+  hasCopyList,
   hop,
+  MORE,
   nav,
   nudge,
+  PROJECT_KEY,
   ROW_KEY,
   rowOf,
 } from './keys'
@@ -34,7 +37,8 @@ export function hearInput(on: Parameters<Register>[0]): void {
     if (moved.deny !== undefined) return moved
     nav.focused = e.element
     const v = await read($, view)
-    if (v.isCopyListOpen && !COPY_KEY.test(e.element ?? '')) await closeCopies($)
+    const isInCopies = COPY_KEY.test(e.element ?? '') || PROJECT_KEY.test(e.element ?? '')
+    if (v.isCopyListOpen && !isInCopies) await closeCopies($)
     if (e.element === nav.stepping) return moved
     const row = rowOf(e.element)
     if (row?.kind === 'file') {
@@ -50,9 +54,10 @@ export function hearInput(on: Parameters<Register>[0]): void {
   }).catch((_$, e, next) => next(e))
 
   on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (e.key === 'escape' && (await read($, view)).isCopyListOpen) {
+    const now = e.key === 'escape' ? await read($, view) : undefined
+    if (now?.isCopyListOpen) {
       await closeCopies($)
-      void focusOn($, COPY)
+      void focusOn($, hasCopyList(now) ? COPY : MORE)
 
       return {}
     }

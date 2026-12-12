@@ -3,6 +3,7 @@ import { atom, read, update } from 'claude-code'
 
 import type { ChangesView } from '../types'
 import { copyAt } from './copies'
+import { canFold, hasProjects, projectLines } from './projects'
 import { switchCopy } from './refresh'
 import { show, showSnippet } from './show'
 import {
@@ -23,7 +24,9 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHA
 
 export const COPY = 'copy'
 export const COPY_KEY = /^copy\d*$/
-export const ROW_KEY = /^(file|hit)\d+$/
+export const MORE = 'more'
+export const PROJECT_KEY = /^project\d+$|^more$/
+export const ROW_KEY = /^(file|hit|project)\d+$|^more$/
 export const EDGE_TOP = 'edgeTop'
 export const EDGE_BOTTOM = 'edgeBottom'
 const LIST = 'list'
@@ -36,7 +39,7 @@ let isMoving = false
 let isEntering = false
 
 export const hasCopyList = (v: ChangesView): boolean =>
-  v.copies.length > 1 && v.copy !== null && !v.isDemo
+  v.copies.length > 1 && v.copy !== null && !v.isDemo && !hasProjects(v)
 
 export function rowOf(key: string | undefined): { kind: 'file' | 'hit'; index: number } | null {
   const found = /^(file|hit)(\d+)$/.exec(key ?? '')
@@ -58,11 +61,16 @@ export async function focusOn($: EngineInterface, key: string): Promise<void> {
 async function step($: EngineInterface, by: number): Promise<void> {
   const v = await read($, view)
   const shown = visible(await read($, files), v)
+  const lines = hasProjects(v) ? projectLines(v) : undefined
   const keys = [
     ...(hasCopyList(v) ? [COPY] : []),
     'search',
+    ...(lines?.before ?? []).map(({ index }) => `project${index}`),
+    ...(lines?.open ? [`project${lines.open.index}`] : []),
     ...shown.map((_, index) => `file${index}`),
     ...v.matches.slice(0, MATCH_ROWS).map((_, index) => `hit${index}`),
+    ...(lines?.after ?? []).map(({ index }) => `project${index}`),
+    ...(lines && canFold(v) ? [MORE] : []),
   ]
   let at = keys.indexOf(nav.focused ?? '')
   if (at === -1) at = keys.indexOf(`file${shown.findIndex(f => f.path === v.selected)}`)
@@ -110,7 +118,7 @@ export async function closeCopies($: EngineInterface): Promise<void> {
 
 export async function hop($: EngineInterface, by: number): Promise<void> {
   const v = await read($, view)
-  const hasList = visible(await read($, files), v).length + v.matches.length > 0
+  const hasList = hasProjects(v) || visible(await read($, files), v).length + v.matches.length > 0
   const hasCode = v.patchPath !== null || (v.snippet !== null && !v.isFollowing)
   const stops = [
     ...(hasCopyList(v) ? [COPY] : []),
@@ -132,7 +140,7 @@ export async function hop($: EngineInterface, by: number): Promise<void> {
 
 async function move($: EngineInterface, by: number): Promise<void> {
   const v = await read($, view)
-  if (nav.focused === COPY && !v.isCopyListOpen && by !== 0) {
+  if (nav.focused === COPY && hasCopyList(v) && !v.isCopyListOpen && by !== 0) {
     if (by > 0) await toggleCopies($)
 
     return
@@ -172,4 +180,16 @@ export async function pickCopy($: EngineInterface, root: string): Promise<void> 
   await focusOn($, COPY)
   const copy = await copyAt($, root)
   if (copy) await switchCopy($, copy, true)
+}
+
+export async function pickProject($: EngineInterface, root: string, key: string): Promise<void> {
+  await take($, key)
+  const copy = await copyAt($, root)
+  if (copy && copy.root !== (await read($, view)).copy?.root) await switchCopy($, copy, true)
+}
+
+export async function toggleMore($: EngineInterface): Promise<void> {
+  await update($, view, v => ({ ...v, isCopyListOpen: !v.isCopyListOpen }))
+  await $.ui.open({ id: PANE, title: TITLE, focus: true })
+  void focusOn($, MORE)
 }

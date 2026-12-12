@@ -7,7 +7,9 @@ import { sessionCopy } from './copies'
 import { git } from './git'
 import { adopt, load, touch } from './load'
 import { skip } from './perf'
+import { hasProjects } from './projects'
 import { INITIAL, PANE, settings, VIEW_SHAPE } from './store'
+import { tally, tallyFolded } from './tallies'
 import { watchNatively } from './watcher'
 
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
@@ -17,6 +19,9 @@ let isStale = false
 let watching: Timer | undefined
 let seen: { cwd: string; root: string; head: string } | undefined
 const pending = new Set<string>()
+const folded = new Set<string>()
+const WIDE = new Set(['Bash', 'prompt', 'command', 'api', 'start', 'copy'])
+let isTallyDue = false
 let isBranchy = false
 let flushing: Timer | undefined
 let coolUntil = 0
@@ -57,8 +62,12 @@ export async function noticed($: EngineInterface, path: string): Promise<void> {
   if (at !== -1) {
     if (!isBranchFile(path.slice(at))) return
     isBranchy = true
-  } else if (path.startsWith(`${root}/`)) pending.add(path)
-  else return
+  }
+  if (!path.startsWith(`${root}/`)) {
+    const row = hasProjects(v) ? v.copies.find(one => path.startsWith(`${one.path}/`)) : undefined
+    if (row !== undefined) folded.add(row.path)
+    else if (at === -1) return
+  } else if (at === -1) pending.add(path)
   if (flushing === undefined) arm($, Math.max(0, coolUntil - (await $.clock.now())))
 }
 
@@ -78,8 +87,12 @@ async function flush($: EngineInterface): Promise<void> {
   const isBranch = isBranchy
   pending.clear()
   isBranchy = false
-  if (paths.length === 0 && !isBranch) return
+  for (const root of folded) void tally($, root).catch(() => undefined)
+  const hasFolded = folded.size > 0
+  folded.clear()
+  if (paths.length === 0 && !isBranch && !hasFolded) return
   coolUntil = now + settings.cooldownMs
+  if (paths.length === 0 && !isBranch) return
   if (paths.length === 1 && !isBranch && paths[0] !== undefined) touch(paths[0])
   await refresh($, false, 'file')
   if (isBranch) void loadBranch($)
@@ -103,6 +116,7 @@ export function watch($: EngineInterface, isRestart = false): void {
 }
 
 export async function refresh($: EngineInterface, isForced = false, why = 'pane'): Promise<void> {
+  if (WIDE.has(why)) isTallyDue = true
   if (isBusy) {
     isStale = true
 
@@ -120,6 +134,8 @@ export async function refresh($: EngineInterface, isForced = false, why = 'pane'
       isStale = false
       await load($, why)
     } while (isStale)
+    if (isTallyDue) void tallyFolded($).catch(() => undefined)
+    isTallyDue = false
     void loadActions($)
     void syncBranch($)
     watch($)

@@ -3,6 +3,7 @@ import type { test } from 'claude-code/testing'
 
 export const HOME = '/repo'
 export const OTHER = '/repo/.claude/worktrees/x'
+export const API = '/work/api'
 
 const PANE = {
   plugin: 'changes',
@@ -58,6 +59,7 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const listed: Record<string, string[]> = {
     [HOME]: ['a.ts', 'b.ts', 'c.ts'],
     [OTHER]: ['x.ts'],
+    [API]: ['auth.ts', 'login.ts'],
   }
   on('command.register', () => ({ value: { command: 'changes' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__changes__show_code' } }))
@@ -162,6 +164,8 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     }
   })
   const slow = new Map<string, Promise<void>>()
+  const held = new Map<string, Promise<void>>()
+  const broken = new Set<string>()
   on('fs.read', async (_, e) => {
     await slow.get(e.path)
 
@@ -170,34 +174,42 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('vcs.detect', (_, e) => {
     detected.push(e.path)
     if ([...gone].some(root => e.path.startsWith(root))) return null
-    const root = e.path.startsWith(OTHER) ? OTHER : HOME
+    if (e.path === '/work') return null
+    const apart = /^\/(?:work|old)\/\w+/.exec(e.path)?.[0]
+    const root = apart ?? (e.path.startsWith(OTHER) ? OTHER : HOME)
 
     return {
       vcs: 'git',
       root,
-      mainRoot: HOME,
+      mainRoot: apart ?? HOME,
       revision: null,
       branch: root === OTHER ? 'feat/x' : 'main',
       defaultBranch: 'main',
       remote: null,
     }
   })
-  on('vcs.list', () =>
-    [
-      { path: HOME, vcs: 'git', branch: 'main' },
-      { path: OTHER, vcs: 'git', branch: 'feat/x' },
-    ].filter(copy => !gone.has(copy.path)),
+  on('vcs.list', (_, e) =>
+    (/^\/(work|old)\//.test(e.path)
+      ? []
+      : [
+          { path: HOME, vcs: 'git', branch: 'main' },
+          { path: OTHER, vcs: 'git', branch: 'feat/x' },
+        ]
+    ).filter(copy => !gone.has(copy.path)),
   )
   on('vcs.diff', async (_, e) => {
     await slow.get(`diff:${e.path}`)
     diffs.push({ path: e.path, base: e.base, paths: e.paths, isStatOnly: e.isStatOnly })
     if (gone.has(e.path)) return { unknown: 'no such folder' }
+    if (broken.has(e.path)) return { unknown: 'broken' }
     if (isRefusingOther && e.path === OTHER)
       return { unknown: "this repository's layout, settings or git was refused" }
     if (e.base !== 'head') return { base: 'main', files: [] }
     const names = (listed[e.path] ?? []).filter(
       name => e.paths === undefined || e.paths.includes(name),
     )
+
+    await held.get(e.path)
 
     return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
   })
@@ -217,6 +229,8 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     fast,
     opened,
     slow,
+    held,
+    broken,
   }
 }
 
@@ -258,5 +272,10 @@ export function driver(surface: 'terminal' | 'desktop') {
     return $.ui.mount(pane)
   }
 
-  return { pane, inOther, editOther, redrawn }
+  async function edit($: Kit, path: string) {
+    await $.tool.call({ tool: 'Edit', file_path: path, old_string: 'a', new_string: 'b' })
+    for (let turn = 0; turn < 10; turn += 1) await settle()
+  }
+
+  return { pane, inOther, editOther, redrawn, edit }
 }
