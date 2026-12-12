@@ -56,6 +56,9 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const revs: string[] = []
   const lower: string[] = []
   const at = { cwd: HOME, hasStatus: true }
+  const written: Record<string, number> = {}
+  const committed: Record<string, number> = {}
+  const filters = new Set<string>()
   const statusCalls: { argv: string[]; env?: Record<string, string> }[] = []
   const gits: string[][] = []
   const listed: Record<string, string[]> = {
@@ -78,6 +81,7 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('ui.focus', () => ({}))
   on('ui.log', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/work' : undefined }))
   on('session.cwd', () => ({ value: at.cwd }))
   on('classic.SessionStart', () => (lower.length > 0 ? { watchPaths: [...lower] } : {}))
   on('classic.FileChanged', () => ({}))
@@ -101,6 +105,13 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
       value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
     })
     if (e.argv[0] === 'git') gits.push([...e.argv])
+    const where = e.init?.cwd ?? ''
+    if (e.argv.includes('rev-list') && where in committed)
+      return said(`${Math.floor((committed[where] ?? 0) / 1000)} abc\n`)
+    if (e.argv.includes('config') && filters.has(where)) return said('filter.x.clean\n')
+    const dirty = Object.keys(written).filter(path => path.startsWith(`${where}/`))
+    if (dirty.length > 0 && e.argv.includes('--numstat') && e.argv.includes('HEAD'))
+      return said(dirty.map(path => `1\t0\t${path.slice(where.length + 1)}\0`).join(''))
     if (e.argv[0] === 'node') return said('', fast.hasNode ? 0 : 1)
     if (
       e.argv[0] === 'git' &&
@@ -161,7 +172,7 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
       value: {
         kind,
         size: e.path.endsWith('z.bin') ? 5_000_000 : 3,
-        mtimeMs: 0,
+        mtimeMs: written[e.path] ?? 0,
         isLink: /\/link/.test(e.path),
       },
     }
@@ -234,6 +245,9 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     slow,
     held,
     broken,
+    written,
+    committed,
+    filters,
   }
 }
 

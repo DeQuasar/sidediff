@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { atom, read } from 'claude-code'
 
+import type { ChangesCopy } from '../types'
 import { copyOfFile, isTouched, loadCopies, markTouched, sessionCopy } from './copies'
 import { touch } from './load'
 import { refresh, switchCopy, watchProjects } from './refresh'
@@ -12,16 +13,18 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHA
 export const MOVES_BRANCH =
   /\bgit\b[^|;&\n]*?\s(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b/
 
+export async function listNew($: EngineInterface, shown: ChangesCopy): Promise<void> {
+  await loadCopies($, shown)
+  await Promise.all([tallyFolded($, true), watchProjects($)])
+}
+
 export async function followEdit($: EngineInterface, path: string, tool: string): Promise<void> {
   const copy = await copyOfFile($, path)
   const v = await read($, view)
   if (copy) {
     const isNew = !isTouched(copy.root)
     markTouched(copy.root)
-    if (isNew && v.copy !== null && !v.isDemo)
-      void loadCopies($, v.copy)
-        .then(() => Promise.all([tallyFolded($, true), watchProjects($)]))
-        .catch(() => undefined)
+    if (isNew && v.copy !== null && !v.isDemo) void listNew($, v.copy).catch(() => undefined)
   }
   touch(path)
   const shown = v.copy ?? (await sessionCopy($))

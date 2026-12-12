@@ -9,6 +9,7 @@ import { followEdit, MOVES_BRANCH } from './edits'
 import { hearInput } from './input'
 import { drawPane } from './pane'
 import { noticed, refresh, watch } from './refresh'
+import { followShell } from './shell'
 import type { Input } from './showcode'
 import { offerShowCode, showCode } from './showcode'
 import { INITIAL, PANE, readSettings, settings, TITLE, VIEW_SHAPE } from './store'
@@ -98,6 +99,7 @@ export const register: Register = (on, options) => {
   }))
 
   on('tool.call', async ($, e, next) => {
+    const from = e.tool === 'Bash' ? await $.clock.now().catch(() => undefined) : undefined
     const ran = await next(e)
     if (!WATCHED.has(String(e.tool))) return ran
     if ((ran as { isReadOnly?: boolean }).isReadOnly === true) return ran
@@ -109,7 +111,10 @@ export const register: Register = (on, options) => {
       const path = named.startsWith('/') ? named : `${cwd}/${named}`
       void followEdit($, path, tool).catch(() => undefined)
     } else void refresh($, false, tool)
-    if (typeof input.command === 'string' && MOVES_BRANCH.test(input.command)) void loadBranch($)
+    if (typeof input.command === 'string') {
+      if (from !== undefined) void followShell($, input.command, from).catch(() => undefined)
+      if (MOVES_BRANCH.test(input.command)) void loadBranch($)
+    }
 
     return ran
   }).catch((_$, e, next) => next(e))

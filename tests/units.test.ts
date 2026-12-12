@@ -6,6 +6,7 @@ import { ROW_KEY, rowOf } from '../hooks/keys'
 import { nameStatus, numstat, patches } from '../hooks/parse'
 import { ownerOf, projectLines, projectNames } from '../hooks/projects'
 import { copyName, fileRow, projectRow, titleLine } from '../hooks/rows'
+import { pathsIn } from '../hooks/shell'
 import { sliceDiff, windowOf } from '../hooks/slice'
 import { clip, INITIAL, readSettings, settings, windowTop } from '../hooks/store'
 
@@ -16,6 +17,20 @@ test('the list window follows the selected row and stays in range', async () => 
   expect(windowTop(5, 2, 8, 12)).toBe(2)
   expect(windowTop(10, -1, 8, 12)).toBe(4)
   expect(windowTop(3, 0, 8, 4)).toBe(0)
+})
+
+test('the paths a shell command names are found and made absolute', async () => {
+  const named = (command: string) => pathsIn(command, '/work/web', '/home/me')
+
+  expect(named('cd ~/api && sed -i s/a/b/ x.ts')).toEqual(['/home/me/api'])
+  expect(named('git -C "$HOME/my api" commit')).toEqual(['/home/me/my api'])
+  expect(named('touch ../api/new.ts')).toEqual(['/work/web/../api/new.ts'])
+  expect(named('S=/work/api; echo x >$S/a.ts')).toEqual(['/work/api'])
+  expect(named('rm /work/api/src/*.ts 2>/dev/null')).toEqual(['/work/api/src'])
+  expect(named('mv /work/api/{a,b}.ts /work/old/')).toEqual(['/work/api', '/work/old'])
+  expect(named("python3 - <<'E'\nopen('/work/api/a.ts', 'w')\nE")).toEqual(['/work/api/a.ts'])
+  expect(named('curl https://example.com/a && ls src/b')).toEqual([])
+  expect(pathsIn('cd ~/api', '/work/web', undefined)).toEqual([])
 })
 
 test('a long text is clipped with a count of what is left', async () => {

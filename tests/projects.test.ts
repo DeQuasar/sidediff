@@ -162,6 +162,88 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.unmount()
   })
 
+  const shell = async ($: Parameters<typeof edit>[0], command: string) => {
+    await $.tool.call({ tool: 'Bash', command })
+    await settled()
+  }
+
+  test(`a project changed through the shell is listed and stays folded (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    seen.written[`${API}/auth.ts`] = clock.now()
+    await shell($, 'cd ~/api && sed -i s/a/b/ auth.ts')
+    await clock.settle()
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'project0' }))?.text).toMatch(/^▾ repo/)
+    expect((await ui.find({ type: 'Button', key: 'project1' }))?.text).toMatch(/^› api .*2 files/)
+    await ui.unmount()
+  })
+
+  test(`a project the shell only reads is not listed (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(60_000)
+    const now = clock.now()
+    seen.written[`${API}/auth.ts`] = now - 30_000
+    seen.committed[API] = now - 30_000
+    await shell($, `cat ${API}/auth.ts | tee out.txt`)
+    const ui = await redrawn($)
+
+    expect(seen.gits.some(argv => argv.includes('rev-list'))).toBe(true)
+    expect(await ui.find({ type: 'Button', key: 'project1' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`a project the shell commits to is listed (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    seen.committed[API] = clock.now()
+    await shell($, `git -C ${API} commit -am x`)
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'project1' }))?.text).toMatch(/^› api/)
+    await ui.unmount()
+  })
+
+  test(`git filters keep the plugin's own diff away from a project the shell names (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    seen.filters.add(API)
+    seen.written[`${API}/auth.ts`] = clock.now()
+    const before = seen.gits.length
+    const diffs = seen.diffs.length
+    await shell($, `sed -i s/a/b/ ${API}/auth.ts`)
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'project1' }))?.text).toMatch(/^› api/)
+    expect(seen.diffs.slice(diffs).some(diff => diff.path === API)).toBe(true)
+    expect(seen.gits.slice(before).some(argv => argv.includes('-p'))).toBe(false)
+    await ui.unmount()
+  })
+
+  test(`a session outside any repository opens the project the shell changed (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    seen.at.cwd = '/work'
+    await $.session.start({ cwd: '/work', surface, isInteractive: true })
+    await clock.settle()
+    seen.written[`${API}/auth.ts`] = clock.now()
+    await shell($, `sed -i s/a/b/ ${API}/auth.ts`)
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/auth\.ts/)
+    await ui.unmount()
+  })
+
   test(`past five lines the least recently edited fold away (${surface})`, async ($, on) => {
     engine(on)
     await $.session.start({ cwd: HOME, surface, isInteractive: true })

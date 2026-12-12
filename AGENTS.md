@@ -11,7 +11,7 @@ claude plugin test .                        # kit tests, about 2 s
 claude plugin validate .
 npx -y @biomejs/biome@2.6.10 check --write .  # lint and format, applying fixes
 tests/typecheck.sh                          # tsc; needs tmux and a signed-in Claude Code
-tests/live-smoke.sh                         # real session in tmux; sends two Haiku prompts
+tests/live-smoke.sh                         # real session in tmux; sends three Haiku prompts
 claude --plugin-dir .                       # run the plugin from this checkout
 ```
 
@@ -26,7 +26,7 @@ Use the `check` skill before a commit or PR. Releases go through `/release`; the
 
 ## Architecture
 
-`hooks/register.tsx` is the entry point: it registers the hooks and adds the `$.changes` noun, leaving the work to the other modules: `command.ts` answers `/changes`, `showcode.ts` the `show_code` tool, `edits.ts` follows Claude's edits, and `input.ts` registers the pane's focus, key and wheel hooks. Keep matcher values such as `TOOL` as literals in the file that calls `on`, or `claude plugin validate` reports them as `?`. The noun gets placeholders in `engine.create`, and the `changes.*` hooks answer the real calls (`api.ts`).
+`hooks/register.tsx` is the entry point: it registers the hooks and adds the `$.changes` noun, leaving the work to the other modules: `command.ts` answers `/changes`, `showcode.ts` the `show_code` tool, `edits.ts` follows Claude's edits, `shell.ts` finds other checkouts a Bash command changed, and `input.ts` registers the pane's focus, key and wheel hooks. Keep matcher values such as `TOOL` as literals in the file that calls `on`, or `claude plugin validate` reports them as `?`. The noun gets placeholders in `engine.create`, and the `changes.*` hooks answer the real calls (`api.ts`).
 
 **State.** Two atoms hold everything the pane draws: `files` (the list) and `view` (selection, patch, worktree, query and so on). `pane.tsx` only renders them. Each module that uses an atom declares it again, because the engine refuses to load a module that reads an imported atom. The `shape` tags are shared: when `ChangesFile` or `ChangesView` in `types/index.d.ts` changes, raise `FILES_SHAPE` or `VIEW_SHAPE` in `store.ts`, so state stored by an older version is declined. Caches, focus and timers are module-level variables, not atoms.
 
@@ -40,6 +40,8 @@ Triggers are `tool.call` after Claude's edits, the file watcher (`noticed` then 
 Loads are asynchronous and the user can move on mid-load. After each await, code checks that its result is still wanted (`isShownStill`, `asked`, `picked`, the cache `generation`) before writing state. Keep that check in new async paths, and make it inside the `update` callback or against a module-level counter: while a hook is still running, every `read` in it returns the state as it was at one moment, so reading again after an await misses what another event wrote. `load.ts` keeps `shownRoot` for this, and `load()` writes `view` back unchanged when its first read disagrees, because `update` does get the current value.
 
 **Projects.** `view.copies` holds a row per checkout the session edited, across repositories; `mainRoot` says which project a row belongs to. With one project the pane draws the worktree dropdown (`hasCopyList`), with two or more the folding lines (`hasProjects` in `projects.ts`), never both. Only the open checkout is loaded into `files`. `tallies.ts` counts the folded ones and drops a count when a newer one for the same root has started; `loadAll` takes its base and filtering from the same functions, so open and folded totals agree. A repository can sit inside another, so match a path to its checkout with `ownerOf`, not `startsWith`.
+
+**Shell commands.** `shell.ts` lists a checkout a Bash command changed. It checks only after the command, never before, so Claude does not wait: it takes the paths in the command's text and looks in each unlisted checkout for a changed file or a commit dated within the command's run. The commit date comes from `rev-list`, because `git log` can run the configured GPG program. Claude Code's own `bashEditDiff` result never names files outside the session's repository.
 
 **Showing.** `show.ts` puts one file's diff or a code snippet in the pane. Imports go one way, `refresh.ts` to `load.ts` to `list.ts`; none of these, nor `show.ts`, imports `refresh.ts`.
 

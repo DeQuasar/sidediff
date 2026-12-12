@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: tests/live-smoke.sh [plugin folder]   (needs tmux; sends two Haiku prompts)
+# Usage: tests/live-smoke.sh [plugin folder]   (needs tmux; sends three Haiku prompts)
 # shellcheck disable=SC2329 # has, lacks and row are called through check
 set -u
 PLUGIN=$(cd "${1:-$(dirname "$0")/..}" && pwd)
@@ -12,17 +12,19 @@ mkdir -p "$WORK/repo" && cd "$WORK/repo" || exit 1
 git init -q -b main
 for f in a b c d e f g h i j k l; do printf 'one\ntwo\n' > $f.txt; done
 git add . && git -c user.name=smoke -c user.email=smoke@example.com commit -qm init
-printf 'wt/\napi/\n' > .git/info/exclude
+printf 'wt/\napi/\nweb/\n' > .git/info/exclude
 git init -q -b main api
 echo one > api/api.txt
 git -C api add . && git -C api -c user.name=smoke -c user.email=smoke@example.com commit -qm init
+git init -q -b main web
+git -C web -c user.name=smoke -c user.email=smoke@example.com commit -q --allow-empty -m init
 git worktree add -q -b feat/x wt/x
 for f in a b c d e f g h i j k l; do echo changed >> $f.txt; done
 seq 1 120 | sed 's/^/line /' >> a.txt
 echo changed >> wt/x/a.txt
 
 tmux new-session -d -s $S -x 170 -y 45 -c "$WORK/repo" \
-  "claude --model haiku --settings '{\"env\":{\"CLAUDE_CODE_PLUGIN_DIRS\":\"$PLUGIN\"},\"permissions\":{\"allow\":[\"Edit(/$WORK/repo/**)\"]}}'"
+  "claude --model haiku --settings '{\"env\":{\"CLAUDE_CODE_PLUGIN_DIRS\":\"$PLUGIN\"},\"permissions\":{\"allow\":[\"Edit(/$WORK/repo/**)\",\"Bash(touch:*)\"]}}'"
 
 screen() { tmux capture-pane -t $S -p; }
 await() {
@@ -145,6 +147,13 @@ check 'Up wraps to the last project' eval 'pane | grep -q "▾ api"'
 click 20 "$(file_row '› repo')"; sleep 2
 check 'a click opens a folded project' eval 'pane | grep -q "▾ repo"'
 check 'one watcher covers both projects' test "$(pgrep -lP "$top" | grep -c ' node$')" -eq 1
+
+key Escape; key C-u
+tmux send-keys -t $S -l "Run exactly this one Bash command and nothing else: touch $WORK/repo/web/shell.txt"
+tmux send-keys -t $S Enter
+await '› web · main .*1 file' 120
+check 'a project changed only by a shell command is listed, folded' eval 'pane | grep -q "› web · main .*1 file"'
+check 'the header counts it' eval 'pane | grep -q "3 projects"'
 
 echo
 [ $fails -eq 0 ] && echo 'live smoke: all passed' || echo "live smoke: $fails failed"

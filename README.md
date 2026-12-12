@@ -114,8 +114,12 @@ lines, the least recently edited fold into `+2 more`. Search covers the open
 project only.
 
 This also works when the session starts in a plain folder that holds several
-repositories: the pane lists nothing until Claude edits a file in one of them. A
-repository changed only through shell commands does not appear.
+repositories: the pane lists nothing until Claude edits a file in one of them.
+
+A shell command counts too. When Claude runs one that names a path in a
+repository or worktree the pane does not list yet, and a file there was written
+or a commit made while it ran, the pane adds it as a folded line. Only reading
+it does not. See [Known limits](#known-limits) for what this misses.
 
 ### Changes made outside Claude
 
@@ -224,9 +228,13 @@ line range in the pane while it explains something.
 
 ### Reads
 
-- It asks Claude Code for diffs and worktrees. On its own it reads nothing
-  outside the repositories the session works in.
-- The one exception is `show_code`: it reads whichever file Claude names,
+- It asks Claude Code for diffs and worktrees.
+- After a shell command that can write, it looks for paths in the command's text,
+  asks Claude Code which repositories they belong to, and checks the changed
+  files there for a timestamp, and the last commit for a date, within the
+  command's run. It reads the `HOME` variable to resolve `~`.
+- Otherwise it reads nothing outside the repositories the session works in. The
+  one exception is `show_code`: it reads whichever file Claude names,
   inside the repository or not, and shows part of it in the pane. The text
   goes to the pane only and is not returned to Claude.
 
@@ -235,7 +243,8 @@ line range in the pane while it explains something.
 Two programs, both by name with arguments the plugin builds itself, never
 through a shell:
 
-- **`git`**, read-only, in the repositories the session works in:
+- **`git`**, read-only, in the repositories the session works in and those a
+  shell command names:
   - `diff-index` for file statuses, the diff of a file Claude just edited,
     patches Claude Code leaves out, and worktrees it declines to diff, such as
     a linked worktree other than the session's own. It runs with fsmonitor,
@@ -246,6 +255,8 @@ through a shell:
     calls, for the list of tracked paths the watcher covers.
   - `rev-parse`, `branch --show-current`, `symbolic-ref` and `merge-base` to
     name the branch, its commit and the default branch.
+  - `rev-list --timestamp` for the date of the last commit in a repository a
+    shell command names.
   - `config --get-regexp` to check whether a checkout sets `filter.*`
     commands, in which case the plugin leaves its diff to Claude Code.
   - `grep` for the repository search.
@@ -279,7 +290,7 @@ and never sends a message to the session.
 | `session.start` | Registers `/changes` and `show_code`, and opens the pane unless `open_at_start` is off |
 | `classic.SessionStart` | Adds the tracked paths to Claude Code's `watchPaths`, only when Node isn't available; keeps every path other hooks add |
 | `classic.FileChanged` | Notes the changed file and refreshes the pane |
-| `tool.call` | After a file edit, refreshes the pane and shows that file; the call's result passes through unchanged |
+| `tool.call` | After a file edit, refreshes the pane and shows that file; after a shell command, also looks for other repositories it changed; the call's result passes through unchanged |
 | `prompt.submit` | Lifts a pin when you send your next prompt |
 | `command.run`, `tool.run` | Answer `/changes` and `show_code` |
 | `ui.render`, `ui.key`, `ui.scroll`, `ui.focus` | Draw the pane and handle its keys, wheel and focus, on the plugin's own pane only |
@@ -292,7 +303,11 @@ through `$` on purpose, so that other plugins' hooks on those events run.
 
 - The pane is written for the terminal. Its tests pass on the desktop app's
   surface too, but it has not been tried in the desktop app.
-- A worktree or project changed only through shell commands is not listed.
+- A worktree or project changed only through shell commands is listed when the
+  command names it by a path starting with `/`, `~`, `$HOME` or `..`. One reached
+  only through another variable or a script is missed, as are background
+  commands and commands that only delete files. Another program writing to a
+  named repository while the command runs can list it by mistake.
 - A worktree the plugin diffs with `git diff` itself shows a rename as a delete
   plus an add, and lists at most 200 untracked files. A checkout whose own git
   config sets `filter.*` commands is not diffed that way at all.
@@ -318,7 +333,7 @@ signed-in Claude Code that trusts the folder, and sends no prompt.
 pane on both the terminal and the desktop surface. The kit cannot press keys, so
 `tests/live-smoke.sh` covers the rest: it starts a real session in tmux, in a
 throwaway repository, and drives it with mouse clicks, wheel ticks, keys and
-changes made outside Claude. It needs tmux, sends two Haiku prompts per run, and
+changes made outside Claude. It needs tmux, sends three Haiku prompts per run, and
 lets that session edit files in the throwaway repository without asking.
 
 To run the plugin from a checkout, point `CLAUDE_CODE_PLUGIN_DIRS` at the folder
