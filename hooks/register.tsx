@@ -1,48 +1,22 @@
 import type { Register } from 'claude-code'
-import { atom, read, update } from 'claude-code'
+import { atom, update } from 'claude-code'
 
 import type { ChangesListing } from '../types'
 import { listing, open, reload, selection } from './api'
 import { loadBranch } from './branch'
-import { forget } from './copies'
-import { showDemo } from './demo'
-import { forgetRefusals } from './diff'
+import { runChanges } from './command'
 import { followEdit, MOVES_BRANCH } from './edits'
-import {
-  COPY,
-  COPY_KEY,
-  closeCopies,
-  EDGE_BOTTOM,
-  EDGE_TOP,
-  focusOn,
-  hop,
-  nav,
-  nudge,
-  ROW_KEY,
-  rowOf,
-} from './keys'
-import { drawPane, list } from './pane'
-import { drawReport, perfPath, report, toggleVerbose } from './perf'
+import { hearInput } from './input'
+import { drawPane } from './pane'
 import { noticed, refresh, watch } from './refresh'
-import { show, showSnippet } from './show'
-import {
-  CODE,
-  FILES_SHAPE,
-  INITIAL,
-  PANE,
-  readSettings,
-  settings,
-  TITLE,
-  VIEW_SHAPE,
-  visible,
-} from './store'
+import type { Input } from './showcode'
+import { offerShowCode, showCode } from './showcode'
+import { INITIAL, PANE, readSettings, settings, TITLE, VIEW_SHAPE } from './store'
 import { nodeWorks, watchedOf } from './watcher'
 
-const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 const TOOL = 'mcp__changes__show_code'
-
 const WATCHED = new Set(['Edit', 'Write', 'NotebookEdit', 'Bash'])
 
 export const register: Register = (on, options) => {
@@ -84,27 +58,7 @@ export const register: Register = (on, options) => {
         'Show changed files in a pane; "perf" prints timings, "debug" toggles timing lines',
       argumentHint: '[perf|debug|demo]',
     })
-    await $.tool.register({
-      name: 'show_code',
-      description:
-        'Show a code snippet to the person in the Changes pane beside the chat: a file, the line to centre on, and a one-line note saying why it matters.',
-      whenToUse:
-        'Only when the person asks to be shown, taken to, or pointed at code. Not for every file you read.',
-      isReadOnly: true,
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path: {
-            type: 'string',
-            description: 'File path, absolute or relative to the repository root',
-          },
-          line: { type: 'integer', description: 'First line of the snippet, 1-based' },
-          end_line: { type: 'integer', description: 'Last line of the snippet' },
-          note: { type: 'string', description: 'One line on what this shows' },
-        },
-        required: ['path', 'line'],
-      },
-    })
+    await offerShowCode($)
     if (settings.isOpenAtStart) void $.ui.open({ id: PANE, title: TITLE })
     watch($, true)
     void refresh($, true, 'start')
@@ -128,36 +82,7 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch((_$, e, next) => next(e))
 
-  on('command.run', { command: 'changes' }, async ($, e) => {
-    const arg = e.args.trim()
-    if (arg === 'perf') return { text: report(drawReport().split('\n').slice(0, 3)) }
-    if (arg === 'debug') {
-      const isOn = toggleVerbose()
-      const file = isOn ? await perfPath($).catch(() => undefined) : undefined
-
-      return {
-        text: isOn
-          ? `Changes: the pane header now shows live fps, and each refresh logs a timing line.${file === undefined ? '' : ` Frame log: ${file}`}`
-          : 'Changes: timing lines go to the debug log only.',
-      }
-    }
-    if (arg === 'demo') {
-      await showDemo($)
-
-      return {
-        text: 'Changes pane is showing sample data. Run /changes to go back to real changes.',
-      }
-    }
-    forget()
-    forgetRefusals()
-    await update($, view, v => (v.isDemo ? { ...v, isDemo: false } : v))
-    await $.ui.open({ id: PANE, title: TITLE, focus: true })
-    void $.ui.focus({ requestId: PANE, key: 'search' }).catch(() => undefined)
-    void refresh($, true, 'command')
-    void loadBranch($)
-
-    return { text: 'Changes pane opened.' }
-  })
+  on('command.run', { command: 'changes' }, async ($, e) => runChanges($, e.args))
 
   on('prompt.submit', async ($, e, next) => {
     void update($, view, v =>
@@ -168,103 +93,9 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch((_$, e, next) => next(e))
 
-  on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (e.element === EDGE_TOP || e.element === EDGE_BOTTOM) {
-      const isInList = ROW_KEY.test(nav.focused ?? '')
-      if (isInList) nudge($, e.element === EDGE_BOTTOM ? 1 : -1)
-      else nudge($, 0)
-
-      return { deny: 'the file list keeps the arrows' }
-    }
-    const moved = await next(e)
-    if (moved.deny !== undefined) return moved
-    nav.focused = e.element
-    const v = await read($, view)
-    if (v.isCopyListOpen && !COPY_KEY.test(e.element ?? '')) await closeCopies($)
-    if (e.element === nav.stepping) return moved
-    const row = rowOf(e.element)
-    if (row?.kind === 'file') {
-      const file = visible(await read($, files), v)[row.index]
-      if (file) void show($, file.path, false)
-    }
-    if (row?.kind === 'hit') {
-      const match = v.matches[row.index]
-      if (match) void showSnippet($, match)
-    }
-
-    return moved
-  }).catch((_$, e, next) => next(e))
-
-  on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (e.key === 'escape' && (await read($, view)).isCopyListOpen) {
-      await closeCopies($)
-      void focusOn($, COPY)
-
-      return {}
-    }
-    if (e.key === 'tab' && !e.ctrl && !e.meta) {
-      void hop($, e.shift ? -1 : 1).catch(() => undefined)
-
-      return {}
-    }
-    const isArrow = e.key === 'up' || e.key === 'down'
-    if (!isArrow || e.ctrl || e.shift || e.meta) return next(e)
-    if (nav.focused === CODE)
-      return next({
-        ...e,
-        action: e.key === 'down' ? 'pane:scrollDown' : 'pane:scrollUp',
-      })
-    nudge($, e.key === 'down' ? 1 : -1)
-
-    return {}
-  })
-
-  on(
-    'ui.scroll',
-    { component: 'Pane', requestId: PANE, origin: { kind: 'person' } },
-    async ($, e, next) => {
-      const row = e.pointer?.row
-      if (row === undefined || row < list.from || row >= list.to) return next(e)
-      const last = Math.max(0, list.total - settings.listRows)
-      await update($, view, v => {
-        const top = Math.min(last, Math.max(0, v.listTop + e.by))
-
-        return top === v.listTop ? v : { ...v, listTop: top }
-      })
-
-      return {}
-    },
-  ).catch((_$, e, next) => next(e))
-
-  on('tool.run', { tool: TOOL }, async ($, e) => {
-    const input = e as unknown as {
-      path?: unknown
-      line?: unknown
-      end_line?: unknown
-      note?: unknown
-    }
-    if (
-      typeof input.path !== 'string' ||
-      typeof input.line !== 'number' ||
-      !Number.isFinite(input.line)
-    )
-      return { result: 'show_code needs a path and a line.' }
-    const shown = await open($, {
-      path: input.path,
-      line: input.line,
-      endLine:
-        typeof input.end_line === 'number' && Number.isFinite(input.end_line)
-          ? input.end_line
-          : undefined,
-      note: typeof input.note === 'string' ? input.note : undefined,
-    })
-
-    return {
-      result: shown.isShown
-        ? `Shown in the Changes pane: ${input.path}:${input.line}`
-        : `Could not read ${input.path}, or the pane moved on before it loaded.`,
-    }
-  }).catch(() => ({ result: 'The Changes pane could not show that code.' }))
+  on('tool.run', { tool: TOOL }, async ($, e) => showCode($, e as unknown as Input)).catch(() => ({
+    result: 'The Changes pane could not show that code.',
+  }))
 
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
@@ -283,5 +114,6 @@ export const register: Register = (on, options) => {
     return ran
   }).catch((_$, e, next) => next(e))
 
+  hearInput(on)
   drawPane(on)
 }
