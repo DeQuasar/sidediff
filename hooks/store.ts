@@ -1,3 +1,5 @@
+import type { Register } from 'claude-code'
+
 import type { ChangesFile, ChangesView } from '../types'
 
 export const PANE = 'changes'
@@ -25,6 +27,29 @@ export const settings = {
   cooldownMs: 250,
 }
 
+function setting(value: unknown, fallback: number, min: number, max: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, Math.round(value)))
+    : fallback
+}
+
+export function readSettings(options: Parameters<Register>[1]): void {
+  settings.listRows = setting(options?.list_rows, 8, 3, 30)
+  settings.previewLines = setting(options?.preview_lines, 400, 50, 3000)
+  settings.watchSeconds = setting(options?.watch_seconds, 5, 0, 60)
+  settings.cooldownMs = setting(
+    typeof options?.cooldown_seconds === 'number' ? options.cooldown_seconds * 1000 : undefined,
+    250,
+    0,
+    30_000,
+  )
+  settings.isOpenAtStart = options?.open_at_start !== false
+  settings.isFollowingEdits = options?.follow_edits !== false
+  settings.listEnds =
+    options?.list_ends === 'stop' || options?.list_ends === 'leave' ? options.list_ends : 'wrap'
+  settings.base = options?.base === 'head' || options?.base === 'default' ? options.base : 'auto'
+}
+
 export const INITIAL: ChangesView = {
   base: 'head',
   baseLabel: '',
@@ -46,6 +71,9 @@ export const INITIAL: ChangesView = {
   matches: [],
   snippet: null,
 }
+
+export const FILES_SHAPE = { shape: 'files-3' }
+export const VIEW_SHAPE = { shape: 'view-5' }
 
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 

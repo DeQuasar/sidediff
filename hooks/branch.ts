@@ -4,11 +4,9 @@ import { atom, read, update } from 'claude-code'
 import type { ChangesAction, ChangesCopy } from '../types'
 import { forget, loadCopies, shownCopy } from './copies'
 import { git } from './git'
-import { INITIAL, same } from './store'
+import { INITIAL, same, VIEW_SHAPE } from './store'
 
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 export async function loadActions($: EngineInterface): Promise<void> {
   try {

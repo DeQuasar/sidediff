@@ -1,4 +1,11 @@
-import type { ChangesFile } from '../types'
+import type { EngineInterface } from 'claude-code'
+import { atom, update } from 'claude-code'
+
+import type { ChangesFile, ChangesView } from '../types'
+import { FILES_SHAPE, INITIAL, PANE, TITLE, VIEW_SHAPE } from './store'
+
+const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 export const DEMO_FILES: ChangesFile[] = [
   {
@@ -127,4 +134,33 @@ export const DEMO_PATCHES: Record<string, string> = {
 +
      public function test_it_gives_up_after_three_attempts(): void
      {`,
+}
+
+export async function showDemo($: EngineInterface): Promise<void> {
+  await update($, files, () => DEMO_FILES)
+  await update(
+    $,
+    view,
+    (v): ChangesView => ({
+      ...v,
+      base: 'head',
+      branch: 'fix/invoice-mail-retry',
+      baseLabel: 'demo',
+      copies: [],
+      selected: 'app/Billing/InvoiceMailer.php',
+      patchPath: 'app/Billing/InvoiceMailer.php',
+      patch: DEMO_PATCH,
+      snippet: null,
+      matches: [],
+      actions: [],
+      listTop: 0,
+      isFollowing: false,
+      query: '',
+      hits: null,
+      note: null,
+      isDemo: true,
+    }),
+  )
+  await $.ui.open({ id: PANE, title: TITLE, focus: true })
+  void $.ui.focus({ requestId: PANE, key: 'search' }).catch(() => undefined)
 }

@@ -272,15 +272,20 @@ through `$` on purpose, so that other plugins' hooks on those events run.
 ```sh
 claude plugin validate .
 npx -y @biomejs/biome@2.6.10 check .
-npx -y -p typescript tsc -p .
+tests/typecheck.sh
 claude plugin test .
 ```
 
 Biome lints and formats the TypeScript and JSON with the rules in
 `biome.json`; `npx -y @biomejs/biome@2.6.10 check --write .` applies its fixes.
 
-`claude plugin test .` runs the kit tests in `tests/changes.test.tsx`, each on
-the terminal and the desktop surface. The kit cannot press keys, so
+`tests/typecheck.sh` runs `tsc`. The types it needs are written by Claude Code
+during an interactive session, so when they are missing or from another Claude
+Code version the script starts a session in tmux to get them. It needs tmux and a
+signed-in Claude Code that trusts the folder, and sends no prompt.
+
+`claude plugin test .` runs the kit tests in `tests/*.test.ts`, those for the
+pane on both the terminal and the desktop surface. The kit cannot press keys, so
 `tests/live-smoke.sh` covers the rest: it starts a real session in tmux, in a
 throwaway repository, and drives it with mouse clicks, wheel ticks, keys and
 changes made outside Claude. It needs tmux and sends one Haiku prompt per run.
@@ -290,8 +295,7 @@ or start Claude Code with `claude --plugin-dir <folder>`.
 
 CI runs Biome, ShellCheck on `tests/*.sh`, actionlint on the workflows,
 `claude plugin validate .` and `claude plugin test .` on every pull request and
-push to `main`. The type check needs the types Claude Code writes
-into `.claude-plugin/types/` during an interactive session, so it runs locally
+push to `main`. The type check needs a signed-in Claude Code, so it runs locally
 only.
 
 ## Releasing

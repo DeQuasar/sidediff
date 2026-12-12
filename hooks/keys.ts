@@ -3,15 +3,23 @@ import { atom, read, update } from 'claude-code'
 
 import type { ChangesView } from '../types'
 import { copyAt } from './copies'
-import { show, showSnippet, switchCopy } from './patches'
-import { CODE, INITIAL, MATCH_ROWS, PANE, settings, TITLE, visible, windowTop } from './store'
+import { switchCopy } from './refresh'
+import { show, showSnippet } from './show'
+import {
+  CODE,
+  FILES_SHAPE,
+  INITIAL,
+  MATCH_ROWS,
+  PANE,
+  settings,
+  TITLE,
+  VIEW_SHAPE,
+  visible,
+  windowTop,
+} from './store'
 
-const files = atom({ plugin: 'changes', key: 'files' } as const, [], {
-  shape: 'files-3',
-})
-const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, {
-  shape: 'view-5',
-})
+const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
+const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 export const COPY = 'copy'
 export const COPY_KEY = /^copy\d*$/
@@ -29,6 +37,12 @@ let isEntering = false
 
 export const hasCopyList = (v: ChangesView): boolean =>
   v.copies.length > 1 && v.copy !== null && !v.isDemo
+
+export function rowOf(key: string | undefined): { kind: 'file' | 'hit'; index: number } | null {
+  const found = /^(file|hit)(\d+)$/.exec(key ?? '')
+
+  return found ? { kind: found[1] === 'file' ? 'file' : 'hit', index: Number(found[2]) } : null
+}
 
 export async function take($: EngineInterface, key: string): Promise<void> {
   await closeCopies($)
@@ -66,10 +80,10 @@ async function step($: EngineInterface, by: number): Promise<void> {
     to = first + ((((at - first + by) % rows) + rows) % rows)
   const key = keys[to]
   if (key === undefined || (key === nav.focused && by !== 0)) return
-  const fileAt = /^file(\d+)$/.exec(key)?.[1]
-  const file = fileAt === undefined ? undefined : shown[Number(fileAt)]
-  if (fileAt !== undefined) {
-    const top = windowTop(v.listTop, Number(fileAt), settings.listRows, shown.length)
+  const row = rowOf(key)
+  const file = row?.kind === 'file' ? shown[row.index] : undefined
+  if (row?.kind === 'file') {
+    const top = windowTop(v.listTop, row.index, settings.listRows, shown.length)
     if (top !== v.listTop) await update($, view, now => ({ ...now, listTop: top }))
   }
   nav.stepping = key
@@ -79,8 +93,7 @@ async function step($: EngineInterface, by: number): Promise<void> {
     nav.stepping = undefined
   }
   nav.focused = key
-  const hitAt = /^hit(\d+)$/.exec(key)?.[1]
-  const match = hitAt === undefined ? undefined : v.matches[Number(hitAt)]
+  const match = row?.kind === 'hit' ? v.matches[row.index] : undefined
   if (file) await show($, file.path, false)
   if (match) await showSnippet($, match)
 }
