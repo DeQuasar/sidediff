@@ -38,6 +38,12 @@ let isEntering = false
 export const hasCopyList = (v: ChangesView): boolean =>
   v.copies.length > 1 && v.copy !== null && !v.isDemo
 
+export function rowOf(key: string | undefined): { kind: 'file' | 'hit'; index: number } | null {
+  const found = /^(file|hit)(\d+)$/.exec(key ?? '')
+
+  return found ? { kind: found[1] === 'file' ? 'file' : 'hit', index: Number(found[2]) } : null
+}
+
 export async function take($: EngineInterface, key: string): Promise<void> {
   await closeCopies($)
   await $.ui.open({ id: PANE, title: TITLE, focus: true })
@@ -74,10 +80,10 @@ async function step($: EngineInterface, by: number): Promise<void> {
     to = first + ((((at - first + by) % rows) + rows) % rows)
   const key = keys[to]
   if (key === undefined || (key === nav.focused && by !== 0)) return
-  const fileAt = /^file(\d+)$/.exec(key)?.[1]
-  const file = fileAt === undefined ? undefined : shown[Number(fileAt)]
-  if (fileAt !== undefined) {
-    const top = windowTop(v.listTop, Number(fileAt), settings.listRows, shown.length)
+  const row = rowOf(key)
+  const file = row?.kind === 'file' ? shown[row.index] : undefined
+  if (row?.kind === 'file') {
+    const top = windowTop(v.listTop, row.index, settings.listRows, shown.length)
     if (top !== v.listTop) await update($, view, now => ({ ...now, listTop: top }))
   }
   nav.stepping = key
@@ -87,8 +93,7 @@ async function step($: EngineInterface, by: number): Promise<void> {
     nav.stepping = undefined
   }
   nav.focused = key
-  const hitAt = /^hit(\d+)$/.exec(key)?.[1]
-  const match = hitAt === undefined ? undefined : v.matches[Number(hitAt)]
+  const match = row?.kind === 'hit' ? v.matches[row.index] : undefined
   if (file) await show($, file.path, false)
   if (match) await showSnippet($, match)
 }

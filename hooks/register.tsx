@@ -1,12 +1,13 @@
 import type { Register } from 'claude-code'
 import { atom, read, update } from 'claude-code'
 
-import type { ChangesListing, ChangesView } from '../types'
+import type { ChangesListing } from '../types'
 import { listing, open, reload, selection } from './api'
 import { loadBranch } from './branch'
-import { copyOfFile, forget, isTouched, loadCopies, markTouched } from './copies'
-import { DEMO_FILES, DEMO_PATCH } from './demo'
+import { forget } from './copies'
+import { showDemo } from './demo'
 import { forgetRefusals } from './diff'
+import { followEdit, MOVES_BRANCH } from './edits'
 import {
   COPY,
   COPY_KEY,
@@ -18,13 +19,23 @@ import {
   nav,
   nudge,
   ROW_KEY,
+  rowOf,
 } from './keys'
-import { touch } from './load'
 import { drawPane, list } from './pane'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
-import { noticed, refresh, switchCopy, watch } from './refresh'
+import { noticed, refresh, watch } from './refresh'
 import { show, showSnippet } from './show'
-import { CODE, FILES_SHAPE, INITIAL, PANE, settings, TITLE, VIEW_SHAPE, visible } from './store'
+import {
+  CODE,
+  FILES_SHAPE,
+  INITIAL,
+  PANE,
+  readSettings,
+  settings,
+  TITLE,
+  VIEW_SHAPE,
+  visible,
+} from './store'
 import { nodeWorks, watchedOf } from './watcher'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
@@ -34,27 +45,8 @@ const TOOL = 'mcp__changes__show_code'
 
 const WATCHED = new Set(['Edit', 'Write', 'NotebookEdit', 'Bash'])
 
-function setting(value: unknown, fallback: number, min: number, max: number): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.min(max, Math.max(min, Math.round(value)))
-    : fallback
-}
-
 export const register: Register = (on, options) => {
-  settings.listRows = setting(options?.list_rows, 8, 3, 30)
-  settings.previewLines = setting(options?.preview_lines, 400, 50, 3000)
-  settings.watchSeconds = setting(options?.watch_seconds, 5, 0, 60)
-  settings.cooldownMs = setting(
-    typeof options?.cooldown_seconds === 'number' ? options.cooldown_seconds * 1000 : undefined,
-    250,
-    0,
-    30_000,
-  )
-  settings.isOpenAtStart = options?.open_at_start !== false
-  settings.isFollowingEdits = options?.follow_edits !== false
-  settings.listEnds =
-    options?.list_ends === 'stop' || options?.list_ends === 'leave' ? options.list_ends : 'wrap'
-  settings.base = options?.base === 'head' || options?.base === 'default' ? options.base : 'auto'
+  readSettings(options)
 
   on('engine.create', async (_$, e, next) => ({
     ...(await next(e)),
@@ -150,32 +142,7 @@ export const register: Register = (on, options) => {
       }
     }
     if (arg === 'demo') {
-      await update($, files, () => DEMO_FILES)
-      await update(
-        $,
-        view,
-        (v): ChangesView => ({
-          ...v,
-          base: 'head',
-          branch: 'fix/invoice-mail-retry',
-          baseLabel: 'demo',
-          copies: [],
-          selected: 'app/Billing/InvoiceMailer.php',
-          patchPath: 'app/Billing/InvoiceMailer.php',
-          patch: DEMO_PATCH,
-          snippet: null,
-          matches: [],
-          actions: [],
-          listTop: 0,
-          isFollowing: false,
-          query: '',
-          hits: null,
-          note: null,
-          isDemo: true,
-        }),
-      )
-      await $.ui.open({ id: PANE, title: TITLE, focus: true })
-      void $.ui.focus({ requestId: PANE, key: 'search' }).catch(() => undefined)
+      await showDemo($)
 
       return {
         text: 'Changes pane is showing sample data. Run /changes to go back to real changes.',
@@ -215,14 +182,13 @@ export const register: Register = (on, options) => {
     const v = await read($, view)
     if (v.isCopyListOpen && !COPY_KEY.test(e.element ?? '')) await closeCopies($)
     if (e.element === nav.stepping) return moved
-    const fileAt = /^file(\d+)$/.exec(e.element ?? '')?.[1]
-    const hitAt = /^hit(\d+)$/.exec(e.element ?? '')?.[1]
-    if (fileAt !== undefined) {
-      const file = visible(await read($, files), v)[Number(fileAt)]
+    const row = rowOf(e.element)
+    if (row?.kind === 'file') {
+      const file = visible(await read($, files), v)[row.index]
       if (file) void show($, file.path, false)
     }
-    if (hitAt !== undefined) {
-      const match = v.matches[Number(hitAt)]
+    if (row?.kind === 'hit') {
+      const match = v.matches[row.index]
       if (match) void showSnippet($, match)
     }
 
@@ -310,33 +276,9 @@ export const register: Register = (on, options) => {
     if (typeof named === 'string') {
       const cwd = await $.session.cwd()
       const path = named.startsWith('/') ? named : `${cwd}/${named}`
-      void (async () => {
-        const copy = await copyOfFile($, path)
-        const v = await read($, view)
-        if (copy && !isTouched(copy.root)) {
-          markTouched(copy.root)
-          if (v.copy !== null && !v.isDemo) void loadCopies($, v.copy)
-        }
-        touch(path)
-        const isElsewhere = copy !== null && v.copy !== null && copy.root !== v.copy.root
-        if (
-          isElsewhere &&
-          settings.isFollowingEdits &&
-          v.isFollowing &&
-          !v.isCopyPinned &&
-          !v.isDemo
-        )
-          await switchCopy($, copy, false)
-        else await refresh($, false, tool)
-      })().catch(() => undefined)
+      void followEdit($, path, tool).catch(() => undefined)
     } else void refresh($, false, tool)
-    if (
-      typeof input.command === 'string' &&
-      /\bgit\b[^|;&\n]*?\s(push|pull|switch|checkout|commit|merge|rebase|reset|branch|worktree)\b/.test(
-        input.command,
-      )
-    )
-      void loadBranch($)
+    if (typeof input.command === 'string' && MOVES_BRANCH.test(input.command)) void loadBranch($)
 
     return ran
   }).catch((_$, e, next) => next(e))
