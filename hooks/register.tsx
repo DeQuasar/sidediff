@@ -262,7 +262,7 @@ export const register: Register = (on, options) => {
     return {
       result: shown.isShown
         ? `Shown in the Changes pane: ${input.path}:${input.line}`
-        : `Could not read ${input.path}.`,
+        : `Could not read ${input.path}, or the pane moved on before it loaded.`,
     }
   }).catch(() => ({ result: 'The Changes pane could not show that code.' }))
 

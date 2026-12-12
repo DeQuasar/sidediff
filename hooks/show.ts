@@ -25,8 +25,10 @@ const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
 let asked = 0
+let picked = 0
 
 export async function show($: EngineInterface, path: string, isPinned: boolean): Promise<void> {
+  picked += 1
   const began = Date.now()
   const now = await read($, view)
   const max = isPinned ? PINNED_LINES : settings.previewLines
@@ -90,6 +92,8 @@ export async function showSnippet(
   $: EngineInterface,
   at: { path: string; line: number; endLine?: number; note?: string },
 ): Promise<boolean> {
+  picked += 1
+  const mine = picked
   const copy = await shownCopy($)
   const full = at.path.startsWith('/') || !copy ? at.path : `${copy.root}/${at.path}`
   const text = await readPlain($, full, NEW_FILE_BYTES)
@@ -103,17 +107,19 @@ export async function showSnippet(
     startLine + SNIPPET_LINES - 1,
   )
   const path = copy && full.startsWith(`${copy.root}/`) ? full.slice(copy.root.length + 1) : at.path
-  await update($, view, v => ({
-    ...v,
-    isFollowing: false,
-    snippet: {
-      path,
-      line,
-      startLine,
-      source: lines.slice(startLine - 1, last).join('\n'),
-      note: at.note ?? '',
-    },
-  }))
+  const snippet = {
+    path,
+    line,
+    startLine,
+    source: lines.slice(startLine - 1, last).join('\n'),
+    note: at.note ?? '',
+  }
+  let isShown = false
+  await update($, view, v => {
+    isShown = mine === picked && (!copy || !v.copy || v.copy.root === copy.root)
 
-  return true
+    return isShown ? { ...v, isFollowing: false, snippet } : v
+  })
+
+  return isShown
 }

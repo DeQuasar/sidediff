@@ -161,7 +161,12 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
       },
     }
   })
-  on('fs.read', () => ({ value: 'a\nb\n' }))
+  const slow = new Map<string, Promise<void>>()
+  on('fs.read', async (_, e) => {
+    await slow.get(e.path)
+
+    return { value: 'a\nb\n' }
+  })
   on('vcs.detect', (_, e) => {
     detected.push(e.path)
     if ([...gone].some(root => e.path.startsWith(root))) return null
@@ -210,6 +215,7 @@ function engine(on: On, isRefusingOther = false, hasFilters = false) {
     lower,
     fast,
     opened,
+    slow,
   }
 }
 
@@ -599,6 +605,10 @@ for (const surface of ['terminal', 'desktop'] as const) {
   async function inOther($: Kit) {
     await $.session.start({ cwd: HOME, surface, isInteractive: true })
     await settle()
+    await editOther($)
+  }
+
+  async function editOther($: Kit) {
     await $.tool.call({
       tool: 'Edit',
       file_path: `${OTHER}/x.ts`,
@@ -696,6 +706,41 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     expect(JSON.stringify(said)).toMatch(/Could not read .*link\.ts.*Shown in the Changes pane/)
   })
+
+  for (const [what, wanted] of [
+    ['a newer snippet', /b\.ts:2/],
+    ['a newer file', /b\.ts +\+1 -0/],
+    ['another worktree', /x\.ts +\+1 -0/],
+  ] as const)
+    test(`a slow snippet does not replace ${what} (${surface})`, async ($, on) => {
+      const seen = engine(on)
+      await $.session.start({ cwd: HOME, surface, isInteractive: true })
+      await settle()
+      const ui = await $.ui.mount(pane)
+      let release = () => {}
+      seen.slow.set(
+        `${HOME}/a.ts`,
+        new Promise<void>(done => {
+          release = done
+        }),
+      )
+      const showCode = (path: string, line: number) =>
+        $.tool.call({ tool: 'mcp__changes__show_code', path, line })
+      const late = showCode('a.ts', 1)
+      await settle()
+      if (what === 'a newer snippet') await showCode('b.ts', 2)
+      else if (what === 'a newer file') await ui.press({ key: 'file1' })
+      await ui.unmount()
+      if (what === 'another worktree') await editOther($)
+      await settle()
+      release()
+      const said = await late
+      const after = await redrawn($)
+
+      expect((await after.find({ type: 'Button', key: 'code' }))?.text).toMatch(wanted)
+      expect(JSON.stringify(said)).not.toMatch(/Shown in the Changes pane/)
+      await after.unmount()
+    })
 
   test(`a refused worktree that sets git filters is not read with git (${surface})`, async ($, on) => {
     engine(on, true, true)

@@ -37,7 +37,7 @@ Use the `check` skill before a commit or PR. Releases go through `/release`; the
 
 Triggers are `tool.call` after Claude's edits, the file watcher (`noticed` then `flush`, batched by `cooldown_seconds`), the `watch_seconds` poll for outside commits and branch switches, and `prompt.submit`.
 
-Loads are asynchronous and the user can move on mid-load. After each await, code checks that its result is still wanted (`isShownStill`, `asked`, the cache `generation`) before writing state. Keep that check in new async paths.
+Loads are asynchronous and the user can move on mid-load. After each await, code checks that its result is still wanted (`isShownStill`, `asked`, `picked`, the cache `generation`) before writing state. Keep that check in new async paths, and make it inside the `update` callback or against a module-level counter: every `read` in one hook run returns the state as it was at one moment, so reading again after an await misses what another event wrote. `isShownStill` has that limit; the repeat in `refresh()` corrects the pane afterwards.
 
 **Showing.** `show.ts` puts one file's diff or a code snippet in the pane. Imports go one way, `refresh.ts` to `load.ts`, and neither `load.ts` nor `show.ts` imports `refresh.ts`.
 
