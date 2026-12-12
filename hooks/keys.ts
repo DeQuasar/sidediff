@@ -3,7 +3,8 @@ import { atom, read, update } from 'claude-code'
 
 import type { ChangesView } from '../types'
 import { copyAt } from './copies'
-import { show, showSnippet, switchCopy } from './patches'
+import { switchCopy } from './refresh'
+import { show, showSnippet } from './show'
 import {
   CODE,
   FILES_SHAPE,

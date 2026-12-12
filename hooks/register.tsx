@@ -19,9 +19,11 @@ import {
   nudge,
   ROW_KEY,
 } from './keys'
+import { touch } from './load'
 import { drawPane, list } from './pane'
-import { noticed, refresh, show, showSnippet, switchCopy, touch, watch } from './patches'
 import { drawReport, perfPath, report, toggleVerbose } from './perf'
+import { noticed, refresh, switchCopy, watch } from './refresh'
+import { show, showSnippet } from './show'
 import { CODE, FILES_SHAPE, INITIAL, PANE, settings, TITLE, VIEW_SHAPE, visible } from './store'
 import { nodeWorks, watchedOf } from './watcher'
 

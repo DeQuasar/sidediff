@@ -3,9 +3,9 @@ import { atom, read } from 'claude-code'
 
 import type { ChangesFile } from '../types'
 import { COPY, EDGE_BOTTOM, EDGE_TOP, hasCopyList, pickCopy, take, toggleCopies } from './keys'
-import { show, showSnippet } from './patches'
 import { fpsLine, frame, verbose } from './perf'
 import { search } from './search'
+import { show, showSnippet } from './show'
 import type { Pick } from './slice'
 import { sliceCode, sliceDiff, windowOf } from './slice'
 import {

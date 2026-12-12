@@ -2,7 +2,8 @@ import type { EngineInterface } from 'claude-code'
 import { atom, read } from 'claude-code'
 
 import type { ChangesListing, ChangesOpenArgs, ChangesSelection } from '../types'
-import { refresh, show, showSnippet } from './patches'
+import { refresh } from './refresh'
+import { show, showSnippet } from './show'
 import { FILES_SHAPE, INITIAL, PANE, TITLE, VIEW_SHAPE } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
