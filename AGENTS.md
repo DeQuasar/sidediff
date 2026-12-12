@@ -1,0 +1,62 @@
+# AGENTS.md
+
+This file provides guidance to coding agents working in this repository.
+
+sidediff is a Claude Code plugin (a "mod": TypeScript hooks loaded by Claude Code, no build step). The repository is `sidediff`; the plugin, its pane id, its command and its `$` noun are all `changes`. The repo root is both the plugin and its marketplace.
+
+## Commands
+
+```sh
+claude plugin test .                        # kit tests, about 2 s
+claude plugin validate .
+npx -y @biomejs/biome@2.6.10 check --write .  # lint and format, applying fixes
+tests/typecheck.sh                          # tsc; needs tmux and a signed-in Claude Code
+tests/live-smoke.sh                         # real session in tmux; sends one Haiku prompt
+claude --plugin-dir .                       # run the plugin from this checkout
+```
+
+- The kit has no test filter and no `test.only`, and `claude plugin test tests` fails because it needs the folder holding `hooks/hooks.json`. Run the whole suite.
+- Type-check with `tests/typecheck.sh`, not bare `tsc`. Claude Code writes `.claude-plugin/types/` (which ignores itself in git) only during an interactive session with the plugin loaded, so the script starts one in tmux, without sending a prompt, when the types are missing or from another Claude Code version. Without them `tsc` reports missing-module errors that say nothing about the code and can leave `.js` files in `hooks/` and `tests/`.
+- If the script stops at the trust prompt, ask the user to run `claude` in the checkout once and accept it.
+- The Biome version is pinned in `biome.json`, both workflows, the README, this file and the `check` skill; change them together.
+
+`.claude/CLAUDE.md` imports this file. It sits in `.claude/` because `claude plugin validate` warns about a `CLAUDE.md` at a plugin root.
+
+Use the `check` skill before a commit or PR. Releases go through `/release`; the Release workflow owns `version` in `plugin.json`.
+
+## Architecture
+
+`hooks/register.tsx` is the entry point: it reads the settings, registers every hook, and adds the `$.changes` noun. The noun gets placeholders in `engine.create`, and the `changes.*` hooks answer the real calls (`api.ts`).
+
+**State.** Two atoms hold everything the pane draws: `files` (the list) and `view` (selection, patch, worktree, query and so on). `pane.tsx` only renders them. Each module that uses an atom declares it again with the same `shape` string. When `ChangesFile` or `ChangesView` in `types/index.d.ts` changes, raise the `shape` (`files-N`, `view-N`) in every declaration, so state stored by an older version is declined. Caches, focus and timers are module-level variables, not atoms.
+
+**Refresh.** Everything funnels into `refresh()` in `patches.ts`, which runs one load at a time and repeats if asked again meanwhile. `load()` settles which worktree to show, then takes one of two paths:
+
+- `loadOne`: one known file changed. Merges that file into the list.
+- `loadAll`: reloads the list and falls back from uncommitted changes to the whole branch when `base` is `auto`.
+
+Triggers are `tool.call` after Claude's edits, the file watcher (`noticed` then `flush`, batched by `cooldown_seconds`), the `watch_seconds` poll for outside commits and branch switches, and `prompt.submit`.
+
+Loads are asynchronous and the user can move on mid-load. After each await, code checks that its result is still wanted (`isShownStill`, `asked`, the cache `generation`) before writing state. Keep that check in new async paths.
+
+**Diffs.** `git.ts` asks `$.vcs.diff` first and runs git itself only for the fast one-file read, for patches the engine left out, and for linked worktrees the engine refuses. Its own git calls must stay read-only and unable to run repository code:
+
+- Go through `git()`, which applies `SAFE` and `ENV`.
+- Use `diff-index`; plain `git diff` rewrites the index even with `GIT_OPTIONAL_LOCKS=0`.
+- Check `hasFilters` / `isFiltered` before any diff, since `filter.*` config can run commands.
+- Read file contents through `readPlain`, which refuses links, devices and large files.
+
+**Watching.** `watcher.ts` spawns `watch.cjs` under Node, or returns `watchPaths` from `classic.SessionStart` when Node is missing. Both cover only tracked paths of the session's own checkout, because Claude Code's watcher costs memory per file, ignored files included, and whole checkouts cost gigabytes. `watch.cjs` stays a separate file: the plugin directory's checklist flags inline `node -e`.
+
+**Other plugins.** `$.changes.list`, `actions` and `act` are called through `$` so other plugins' hooks run. `types/index.d.ts` is the public contract they compile against.
+
+## Tests
+
+- `tests/changes.test.tsx` runs each test on the `terminal` and `desktop` surfaces. `engine(on)` at the top fakes the engine, and file names drive it: `new*` is untracked, `gone*` deleted, `lost*` has no patch, `*.png` is binary.
+- `tests/units.test.ts` covers the pure functions.
+- The kit cannot press keys. Keyboard, mouse and real file-watching behaviour is covered only by `tests/live-smoke.sh`, which can drop held-key checks on a loaded machine.
+
+## Keep in step
+
+- A setting lives in four places: `userConfig` in `plugin.json`, `settings` in `store.ts`, its parsing in `register.tsx`, and the README's Settings table.
+- The README section "What it reads, runs, writes and sends" is the plugin's privacy policy (`privacyPolicyUrl` links to its heading). Update it whenever a hook, a git subcommand, a spawned program or a write changes.
