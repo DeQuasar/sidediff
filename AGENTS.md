@@ -46,6 +46,7 @@ Loads are asynchronous and the user can move on mid-load. After each await, code
 - Go through `git()`, which applies `SAFE` and `ENV`.
 - Use `diff-index`; plain `git diff` rewrites the index even with `GIT_OPTIONAL_LOCKS=0`.
 - Check `hasFilters` / `isFiltered` before any diff, since `filter.*` config can run commands.
+- Pass `PLAIN` to every `diff-index`. Its `--ignore-submodules=dirty` keeps git from running `git status` inside submodules, whose own `filter.*` config `hasFilters` does not see.
 - Read file contents through `readPlain`, which refuses links, devices and large files.
 
 **Watching.** `watcher.ts` spawns `watch.cjs` under Node, or returns `watchPaths` from `classic.SessionStart` when Node is missing. Both cover only tracked paths of the session's own checkout, because Claude Code's watcher costs memory per file, ignored files included, and whole checkouts cost gigabytes. `watch.cjs` stays a separate file: the plugin directory's checklist flags inline `node -e`.

@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { driver, engine, HOME, OTHER, settle } from './engine'
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  const { pane, inOther, redrawn } = driver(surface)
+  const { pane, inOther, editOther, redrawn } = driver(surface)
 
   test(`a worktree this session has not edited stays out of the dropdown (${surface})`, async ($, on) => {
     engine(on)
@@ -99,6 +99,22 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(seen.gits.some(argv => argv.includes('diff-index'))).toBe(true)
     expect(seen.gits.some(argv => argv.includes('diff'))).toBe(false)
     await ui.unmount()
+  })
+
+  test(`no diff of ours looks inside submodules (${surface})`, async ($, on) => {
+    const seen = engine(on, true)
+    seen.listed[HOME] = ['a.ts', 'lost.ts']
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    const ui = await redrawn($)
+    await ui.press({ key: 'file1' })
+    await ui.unmount()
+    await settle()
+    await editOther($)
+    const ours = seen.gits.filter(argv => argv.includes('diff-index'))
+
+    for (const kind of ['--name-status', '--numstat', '-p', 'lost.ts'])
+      expect(ours.some(argv => argv.includes(kind))).toBe(true)
+    expect(ours.every(argv => argv.includes('--ignore-submodules=dirty'))).toBe(true)
   })
 
   test(`a worktree picked while another loads never shows the other's files (${surface})`, async ($, on) => {
