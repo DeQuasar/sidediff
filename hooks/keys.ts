@@ -10,6 +10,7 @@ import {
   CODE,
   FILES_SHAPE,
   INITIAL,
+  listRows,
   MATCH_ROWS,
   PANE,
   settings,
@@ -91,7 +92,7 @@ async function step($: EngineInterface, by: number): Promise<void> {
   const row = rowOf(key)
   const file = row?.kind === 'file' ? shown[row.index] : undefined
   if (row?.kind === 'file') {
-    const top = windowTop(v.listTop, row.index, settings.listRows, shown.length)
+    const top = windowTop(v.listTop, row.index, listRows(), shown.length)
     if (top !== v.listTop) await update($, view, now => ({ ...now, listTop: top }))
   }
   nav.stepping = key

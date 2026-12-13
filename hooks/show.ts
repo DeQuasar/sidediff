@@ -10,6 +10,7 @@ import {
   clip,
   FILES_SHAPE,
   INITIAL,
+  listRows,
   NEW_FILE_BYTES,
   PANE,
   PINNED_LINES,
@@ -48,7 +49,7 @@ export async function show($: EngineInterface, path: string, isPinned: boolean):
   const top = windowTop(
     now.listTop,
     shown.findIndex(f => f.path === path),
-    settings.listRows,
+    listRows(),
     shown.length,
   )
   const ready = now.isDemo ? (DEMO_PATCHES[path] ?? '') : cache.get(path)

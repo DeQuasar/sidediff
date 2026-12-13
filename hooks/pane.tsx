@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 import { atom, read } from 'claude-code'
 
+import type { ChangesView } from '../types'
 import {
   COPY,
   EDGE_BOTTOM,
@@ -26,8 +27,10 @@ import {
   FILES_SHAPE,
   HUNK,
   INITIAL,
+  listRows,
   MATCH_ROWS,
   PANE,
+  setRoom,
   settings,
   VIEW_SHAPE,
   visible,
@@ -40,6 +43,24 @@ const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHA
 
 export const list = { from: 0, to: 0, total: 0 }
 
+function rowsBeside(
+  v: ChangesView,
+  lines: ReturnType<typeof projectLines>,
+  hasHint: boolean,
+  isVerbose: boolean,
+): number {
+  const optional = [hasHint, isVerbose, v.actions.length > 0, lines.open, canFold(v)]
+  const hits = Math.min(v.matches.length, MATCH_ROWS + 1)
+
+  return (
+    5 +
+    optional.filter(Boolean).length +
+    lines.before.length +
+    lines.after.length +
+    (hits > 0 ? hits + 1 : 0)
+  )
+}
+
 export function drawPane(on: Parameters<Register>[0]): void {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Input, Code } = $.ui.resolve(e)
@@ -49,11 +70,14 @@ export function drawPane(on: Parameters<Register>[0]): void {
     const columns = e.props.bodyColumns ?? 40
     const needle = v.query.toLowerCase()
     const shown = visible(all, v)
-    const rows = settings.listRows
-    const first = windowTop(v.listTop, -1, rows, shown.length)
     const hasHint = shown.length > 1 && !e.props.isFocused
     list.total = shown.length
     const lines = hasProjects(v) ? projectLines(v) : undefined
+    const { offset, bodyRows } = e.props.scroll
+    const free = lines ? bodyRows - rowsBeside(v, lines, hasHint, isVerbose) : Infinity
+    setRoom(shown.length > free ? free - 2 : free)
+    const rows = listRows()
+    const first = windowTop(v.listTop, -1, rows, shown.length)
     const hasEdges =
       settings.listEnds !== 'leave' && (lines !== undefined || shown.length + v.matches.length > 0)
     const hasCopies = hasCopyList(v)
@@ -66,7 +90,6 @@ export function drawPane(on: Parameters<Register>[0]): void {
       (hasHint ? 1 : 0)
     list.to = list.from + Math.min(rows, shown.length) + 2
     if (lines) list.to += lines.before.length + 1
-    const { offset, bodyRows } = e.props.scroll
     const isSnippet = v.snippet !== null && !v.isFollowing
     const span: Pick = total => windowOf(offset, bodyRows, total)
     const cut =

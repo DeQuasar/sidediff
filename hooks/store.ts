@@ -50,6 +50,14 @@ export function readSettings(options: Parameters<Register>[1]): void {
   settings.base = options?.base === 'head' || options?.base === 'default' ? options.base : 'auto'
 }
 
+let room = Number.POSITIVE_INFINITY
+
+export function setRoom(rows: number): void {
+  room = Math.max(1, rows)
+}
+
+export const listRows = (): number => Math.min(settings.listRows, room)
+
 export const INITIAL: ChangesView = {
   base: 'head',
   baseLabel: '',

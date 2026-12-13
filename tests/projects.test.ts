@@ -7,7 +7,7 @@ const settled = async () => {
 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  const { redrawn, edit } = driver(surface)
+  const { pane, redrawn, edit } = driver(surface)
 
   test(`an edit in a second project opens it and folds the first (${surface})`, async ($, on) => {
     const seen = engine(on)
@@ -241,6 +241,28 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await redrawn($)
 
     expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/auth\.ts/)
+    await ui.unmount()
+  })
+
+  test(`a short pane shrinks the file list to keep folded projects in sight (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.listed[HOME] = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map(name => `${name}.ts`)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settled()
+    await edit($, `${API}/auth.ts`)
+    await edit($, `${HOME}/a.ts`)
+    const short = {
+      ...pane,
+      props: { ...pane.props, scroll: { offset: 0, bodyRows: 12 } },
+    }
+    let ui = await $.ui.mount(short)
+    expect(await ui.find({ type: 'Button', key: 'file2' })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'file3' })).toBeUndefined()
+    expect(await ui.find({ text: /↓ 6 more/ })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'project1' })).toBeDefined()
+    await ui.unmount()
+    ui = await redrawn($)
+    expect(await ui.find({ type: 'Button', key: 'file7' })).toBeDefined()
     await ui.unmount()
   })
 

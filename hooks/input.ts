@@ -19,7 +19,7 @@ import {
 } from './keys'
 import { list } from './pane'
 import { show, showSnippet } from './show'
-import { CODE, FILES_SHAPE, INITIAL, PANE, settings, VIEW_SHAPE, visible } from './store'
+import { CODE, FILES_SHAPE, INITIAL, listRows, PANE, VIEW_SHAPE, visible } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
@@ -84,7 +84,7 @@ export function hearInput(on: Parameters<Register>[0]): void {
     async ($, e, next) => {
       const row = e.pointer?.row
       if (row === undefined || row < list.from || row >= list.to) return next(e)
-      const last = Math.max(0, list.total - settings.listRows)
+      const last = Math.max(0, list.total - listRows())
       await update($, view, v => {
         const top = Math.min(last, Math.max(0, v.listTop + e.by))
 

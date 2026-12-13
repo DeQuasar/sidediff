@@ -10,6 +10,7 @@ import {
   clip,
   FILES_SHAPE,
   INITIAL,
+  listRows,
   PINNED_LINES,
   same,
   settings,
@@ -90,7 +91,7 @@ export async function loadOne(
         listTop: windowTop(
           v.listTop,
           shown.findIndex(f => f.path === rel),
-          settings.listRows,
+          listRows(),
           shown.length,
         ),
       }))
@@ -151,7 +152,7 @@ export async function loadAll(
     listTop: windowTop(
       now.listTop,
       shown.findIndex(f => f.path === chosen?.path),
-      settings.listRows,
+      listRows(),
       shown.length,
     ),
   }

@@ -154,7 +154,7 @@ Set these in `/config`, under the plugin's name.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `list_rows` | 8 | Files the list shows at once (3 to 30) |
+| `list_rows` | 8 | Files the list shows at once (3 to 30); fewer when several projects share a short pane |
 | `preview_lines` | 400 | Diff lines shown before a file is pinned (50 to 3000) |
 | `open_at_start` | true | Open the pane when a session starts; when off, `/changes` opens it |
 | `follow_edits` | true | Switch worktree or project when Claude edits a file in another one |
