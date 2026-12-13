@@ -5,6 +5,7 @@ import type { ChangesAction, ChangesCopy } from '../types'
 import { forget, loadCopies, shownCopy } from './copies'
 import { git } from './git'
 import { INITIAL, same, VIEW_SHAPE } from './store'
+import { tallyFolded } from './tallies'
 
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
 
@@ -27,6 +28,8 @@ const loading = new Map<string, Promise<void>>()
 
 async function readBranch($: EngineInterface, copy: ChangesCopy): Promise<void> {
   void loadCopies($, copy)
+    .then(() => tallyFolded($, true))
+    .catch(() => undefined)
   const branch = (await git($, copy.root, ['branch', '--show-current']))?.trim() ?? ''
   const now = await read($, view)
   if ((now.copy?.root ?? copy.root) === copy.root && branch !== now.branch)

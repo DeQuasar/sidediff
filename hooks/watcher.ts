@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { git } from './git'
 
-let watching: { root: string; tree: string; stop?: () => unknown } | undefined
+let watching: { key: string; stop?: () => unknown } | undefined
 let hasNode: Promise<boolean> | undefined
 
 function parentOf(path: string): string {
@@ -62,17 +62,20 @@ export function nodeWorks($: EngineInterface): Promise<boolean> {
 
 export async function watchNatively(
   $: EngineInterface,
-  cwd: string,
+  roots: readonly string[],
   heard: (path: string) => void,
 ): Promise<void> {
-  const found = await $.vcs.detect({ path: cwd }).catch(() => null)
-  if (!found || !(await nodeWorks($))) return
-  const tree = ((await git($, found.root, ['rev-parse', 'HEAD^{tree}'])) ?? '').split('\n')[0] ?? ''
-  if (watching?.root === found.root && watching.tree === tree) return
+  if (roots.length === 0 || !(await nodeWorks($))) return
+  const trees = await Promise.all(
+    roots.map(root => git($, root, ['rev-parse', 'HEAD^{tree}']).catch(() => null)),
+  )
+  const key = JSON.stringify(roots.map((root, at) => [root, trees[at]?.trim()]).sort())
+  if (watching?.key === key) return
   watching?.stop?.()
-  const mine: NonNullable<typeof watching> = { root: found.root, tree }
+  const mine: NonNullable<typeof watching> = { key }
   watching = mine
-  const paths = await watchedOf($, cwd)
+  const listed = await Promise.all(roots.map(root => watchedOf($, root).catch(() => [])))
+  const paths = [...new Set(listed.flat())]
   if (watching !== mine) return
   if (paths.length === 0) {
     watching = undefined

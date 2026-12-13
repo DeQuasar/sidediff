@@ -3,6 +3,7 @@ import type { test } from 'claude-code/testing'
 
 export const HOME = '/repo'
 export const OTHER = '/repo/.claude/worktrees/x'
+export const API = '/work/api'
 
 const PANE = {
   plugin: 'changes',
@@ -41,10 +42,12 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     numstat?: string
     line?: string
     spawns: string[]
+    paths: string[]
   } = {
     hasNode: false,
     root: '/plugin',
     spawns: [],
+    paths: [],
   }
   const detected: string[] = []
   const gone = new Set<string>()
@@ -53,11 +56,21 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const revs: string[] = []
   const lower: string[] = []
   const at = { cwd: HOME, hasStatus: true }
+  const written: Record<string, number> = {}
+  const committed: Record<string, number> = {}
+  const filters = new Set<string>()
+  const unborn = new Set<string>()
+  const indexed = new Set<string>()
+  const texts: Record<string, string> = {}
+  const sizes: Record<string, number> = {}
+  const patches: Record<string, string> = {}
+  const reads: { path: string; length?: number }[] = []
   const statusCalls: { argv: string[]; env?: Record<string, string> }[] = []
   const gits: string[][] = []
   const listed: Record<string, string[]> = {
     [HOME]: ['a.ts', 'b.ts', 'c.ts'],
     [OTHER]: ['x.ts'],
+    [API]: ['auth.ts', 'login.ts'],
   }
   on('command.register', () => ({ value: { command: 'changes' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__changes__show_code' } }))
@@ -74,6 +87,7 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   on('ui.focus', () => ({}))
   on('ui.log', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/work' : undefined }))
   on('session.cwd', () => ({ value: at.cwd }))
   on('classic.SessionStart', () => (lower.length > 0 ? { watchPaths: [...lower] } : {}))
   on('classic.FileChanged', () => ({}))
@@ -86,6 +100,7 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   }))
   on('process.spawn', async function* (_, e) {
     fast.spawns.push(e.argv.slice(0, 2).join(' '))
+    fast.paths = JSON.parse(String(e.input ?? '[]'))
     const line = fast.spawns.length === 1 ? fast.line : undefined
     if (line !== undefined) yield { stream: 'stdout' as const, text: line }
 
@@ -96,6 +111,21 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
       value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
     })
     if (e.argv[0] === 'git') gits.push([...e.argv])
+    const where = e.init?.cwd ?? ''
+    if (e.argv.includes('diff-index')) indexed.add(where)
+    if (e.argv.includes('rev-list') && where in committed)
+      return said(`${Math.floor((committed[where] ?? 0) / 1000)} abc\n`)
+    if (e.argv.includes('config') && filters.has(where)) return said('filter.x.clean\n')
+    const dirty = Object.keys(written).filter(path => path.startsWith(`${where}/`))
+    if (unborn.has(where) && e.argv.includes('--others'))
+      return said(dirty.map(path => `${path.slice(where.length + 1)}\0`).join(''))
+    if (
+      dirty.length > 0 &&
+      !unborn.has(where) &&
+      e.argv.includes('--numstat') &&
+      e.argv.includes('HEAD')
+    )
+      return said(dirty.map(path => `1\t0\t${path.slice(where.length + 1)}\0`).join(''))
     if (e.argv[0] === 'node') return said('', fast.hasNode ? 0 : 1)
     if (
       e.argv[0] === 'git' &&
@@ -155,43 +185,56 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     return {
       value: {
         kind,
-        size: e.path.endsWith('z.bin') ? 5_000_000 : 3,
-        mtimeMs: 0,
+        size: sizes[e.path] ?? (e.path.endsWith('z.bin') ? 5_000_000 : 3),
+        mtimeMs: written[e.path] ?? 0,
         isLink: /\/link/.test(e.path),
       },
     }
   })
   const slow = new Map<string, Promise<void>>()
+  const held = new Map<string, Promise<void>>()
+  const broken = new Set<string>()
   on('fs.read', async (_, e) => {
     await slow.get(e.path)
+    const length = e.length
+    reads.push({ path: e.path, length })
 
-    return { value: 'a\nb\n' }
+    return { value: (texts[e.path] ?? 'a\nb\n').slice(0, length) }
   })
   on('vcs.detect', (_, e) => {
     detected.push(e.path)
     if ([...gone].some(root => e.path.startsWith(root))) return null
-    const root = e.path.startsWith(OTHER) ? OTHER : HOME
+    if (e.path === '/work') return null
+    const apart = /^\/(?:work|old)\/\w+/.exec(e.path)?.[0]
+    const root = apart ?? (e.path.startsWith(OTHER) ? OTHER : HOME)
 
     return {
       vcs: 'git',
       root,
-      mainRoot: HOME,
+      mainRoot: apart ?? HOME,
       revision: null,
       branch: root === OTHER ? 'feat/x' : 'main',
       defaultBranch: 'main',
       remote: null,
     }
   })
-  on('vcs.list', () =>
-    [
-      { path: HOME, vcs: 'git', branch: 'main' },
-      { path: OTHER, vcs: 'git', branch: 'feat/x' },
-    ].filter(copy => !gone.has(copy.path)),
-  )
+  on('vcs.list', async (_, e) => {
+    await slow.get(`list:${e.path}`)
+
+    return (
+      /^\/(work|old)\//.test(e.path)
+        ? []
+        : [
+            { path: HOME, vcs: 'git', branch: 'main' },
+            { path: OTHER, vcs: 'git', branch: 'feat/x' },
+          ]
+    ).filter(copy => !gone.has(copy.path))
+  })
   on('vcs.diff', async (_, e) => {
     await slow.get(`diff:${e.path}`)
     diffs.push({ path: e.path, base: e.base, paths: e.paths, isStatOnly: e.isStatOnly })
     if (gone.has(e.path)) return { unknown: 'no such folder' }
+    if (broken.has(e.path)) return { unknown: 'broken' }
     if (isRefusingOther && e.path === OTHER)
       return { unknown: "this repository's layout, settings or git was refused" }
     if (e.base !== 'head') return { base: 'main', files: [] }
@@ -199,7 +242,16 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
       name => e.paths === undefined || e.paths.includes(name),
     )
 
-    return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
+    await held.get(e.path)
+
+    return {
+      base: 'HEAD',
+      files: names.map(name => {
+        const patch = patches[name]
+
+        return { ...file(name, e.isStatOnly), ...(patch && !e.isStatOnly ? { patch } : {}) }
+      }),
+    }
   })
 
   return {
@@ -217,6 +269,17 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     fast,
     opened,
     slow,
+    held,
+    broken,
+    written,
+    committed,
+    filters,
+    unborn,
+    indexed,
+    texts,
+    sizes,
+    patches,
+    reads,
   }
 }
 
@@ -258,5 +321,10 @@ export function driver(surface: 'terminal' | 'desktop') {
     return $.ui.mount(pane)
   }
 
-  return { pane, inOther, editOther, redrawn }
+  async function edit($: Kit, path: string) {
+    await $.tool.call({ tool: 'Edit', file_path: path, old_string: 'a', new_string: 'b' })
+    for (let turn = 0; turn < 10; turn += 1) await settle()
+  }
+
+  return { pane, inOther, editOther, redrawn, edit }
 }

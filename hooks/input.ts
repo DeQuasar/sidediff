@@ -8,15 +8,18 @@ import {
   EDGE_BOTTOM,
   EDGE_TOP,
   focusOn,
+  hasCopyList,
   hop,
+  MORE,
   nav,
   nudge,
+  PROJECT_KEY,
   ROW_KEY,
   rowOf,
 } from './keys'
 import { list } from './pane'
 import { show, showSnippet } from './show'
-import { CODE, FILES_SHAPE, INITIAL, PANE, settings, VIEW_SHAPE, visible } from './store'
+import { CODE, FILES_SHAPE, INITIAL, listRows, PANE, VIEW_SHAPE, visible } from './store'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
@@ -34,7 +37,8 @@ export function hearInput(on: Parameters<Register>[0]): void {
     if (moved.deny !== undefined) return moved
     nav.focused = e.element
     const v = await read($, view)
-    if (v.isCopyListOpen && !COPY_KEY.test(e.element ?? '')) await closeCopies($)
+    const isInCopies = COPY_KEY.test(e.element ?? '') || PROJECT_KEY.test(e.element ?? '')
+    if (v.isCopyListOpen && !isInCopies) await closeCopies($)
     if (e.element === nav.stepping) return moved
     const row = rowOf(e.element)
     if (row?.kind === 'file') {
@@ -50,9 +54,10 @@ export function hearInput(on: Parameters<Register>[0]): void {
   }).catch((_$, e, next) => next(e))
 
   on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (e.key === 'escape' && (await read($, view)).isCopyListOpen) {
+    const now = e.key === 'escape' ? await read($, view) : undefined
+    if (now?.isCopyListOpen) {
       await closeCopies($)
-      void focusOn($, COPY)
+      void focusOn($, hasCopyList(now) ? COPY : MORE)
 
       return {}
     }
@@ -79,7 +84,7 @@ export function hearInput(on: Parameters<Register>[0]): void {
     async ($, e, next) => {
       const row = e.pointer?.row
       if (row === undefined || row < list.from || row >= list.to) return next(e)
-      const last = Math.max(0, list.total - settings.listRows)
+      const last = Math.max(0, list.total - listRows())
       await update($, view, v => {
         const top = Math.min(last, Math.max(0, v.listTop + e.by))
 

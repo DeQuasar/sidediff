@@ -3,14 +3,14 @@ import { atom, read, update } from 'claude-code'
 
 import type { ChangesBase, ChangesCopy, ChangesFile, ChangesView } from '../types'
 import { cache, dropCache, newFileText, patchOf, prefetch, remember, useCache } from './cache'
-import type { Found } from './counts'
-import { diffOf, diffOne } from './diff'
+import { diffOne } from './diff'
 import { record } from './perf'
 import { search } from './search'
 import {
   clip,
   FILES_SHAPE,
   INITIAL,
+  listRows,
   PINNED_LINES,
   same,
   settings,
@@ -18,6 +18,7 @@ import {
   visible,
   windowTop,
 } from './store'
+import { entryOf, heardOf, statOf } from './tallies'
 
 const files = atom({ plugin: 'changes', key: 'files' } as const, [], FILES_SHAPE)
 const view = atom({ plugin: 'changes', key: 'view' } as const, INITIAL, VIEW_SHAPE)
@@ -31,28 +32,13 @@ type Loading = {
   isShownStill: () => Promise<boolean>
 }
 
-const entryOf = (f: Found): ChangesFile => ({
-  path: f.path,
-  added: f.added,
-  removed: f.removed,
-  isUntracked: f.isUntracked,
-  isBinary: f.isBinary,
-  ...(f.status ? { status: f.status } : {}),
-})
-
 async function publish(
   $: EngineInterface,
   copy: ChangesCopy,
   base: ChangesBase,
   list: readonly ChangesFile[],
 ): Promise<ChangesFile[]> {
-  let out: ChangesFile[] = [...list]
-  try {
-    const heard = await $.changes.list({ copy, base, files: list })
-    out = heard.files.map(f => ({ ...f }))
-  } catch {
-    out = [...list]
-  }
+  const out = await heardOf($, copy, base, list)
   if (!same(out, await read($, files))) await update($, files, () => out)
 
   return out
@@ -105,7 +91,7 @@ export async function loadOne(
         listTop: windowTop(
           v.listTop,
           shown.findIndex(f => f.path === rel),
-          settings.listRows,
+          listRows(),
           shown.length,
         ),
       }))
@@ -134,33 +120,7 @@ export async function loadAll(
   { copy, now, why, t0, t1, isShownStill }: Loading,
   rel: string | undefined,
 ): Promise<void> {
-  let base: ChangesBase = settings.base === 'default' ? 'default' : 'head'
-  let diff = await diffOf(
-    $,
-    {
-      path: copy.root,
-      vcs: copy.vcs,
-      base,
-      isStatOnly: true,
-    },
-    true,
-  )
-  if (settings.base === 'auto' && diff.files?.length === 0) {
-    const branch = await diffOf(
-      $,
-      {
-        path: copy.root,
-        vcs: copy.vcs,
-        base: 'default',
-        isStatOnly: true,
-      },
-      true,
-    )
-    if (branch.files && branch.files.length > 0) {
-      diff = branch
-      base = 'default'
-    }
-  }
+  const { base, diff } = await statOf($, copy)
   const t2 = Date.now()
   if (!(await isShownStill())) return
   if (!diff.files) {
@@ -192,7 +152,7 @@ export async function loadAll(
     listTop: windowTop(
       now.listTop,
       shown.findIndex(f => f.path === chosen?.path),
-      settings.listRows,
+      listRows(),
       shown.length,
     ),
   }

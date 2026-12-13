@@ -2,11 +2,13 @@ import { expect, test } from 'claude-code/testing'
 
 import { newFilePatch } from '../hooks/cache'
 import { MOVES_BRANCH } from '../hooks/edits'
-import { rowOf } from '../hooks/keys'
+import { ROW_KEY, rowOf } from '../hooks/keys'
 import { nameStatus, numstat, patches } from '../hooks/parse'
-import { copyName, fileRow, titleLine } from '../hooks/rows'
+import { ownerOf, projectLines, projectNames } from '../hooks/projects'
+import { copyName, fileRow, projectRow, titleLine } from '../hooks/rows'
+import { pathsIn } from '../hooks/shell'
 import { sliceDiff, windowOf } from '../hooks/slice'
-import { clip, readSettings, settings, windowTop } from '../hooks/store'
+import { clip, INITIAL, readSettings, settings, windowTop } from '../hooks/store'
 
 const whole = (total: number): [number, number] => [0, total]
 
@@ -15,6 +17,20 @@ test('the list window follows the selected row and stays in range', async () => 
   expect(windowTop(5, 2, 8, 12)).toBe(2)
   expect(windowTop(10, -1, 8, 12)).toBe(4)
   expect(windowTop(3, 0, 8, 4)).toBe(0)
+})
+
+test('the paths a shell command names are found and made absolute', async () => {
+  const named = (command: string) => pathsIn(command, '/work/web', '/home/me')
+
+  expect(named('cd ~/api && sed -i s/a/b/ x.ts')).toEqual(['/home/me/api'])
+  expect(named('git -C "$HOME/my api" commit')).toEqual(['/home/me/my api'])
+  expect(named('touch ../api/new.ts')).toEqual(['/work/web/../api/new.ts'])
+  expect(named('S=/work/api; echo x >$S/a.ts')).toEqual(['/work/api'])
+  expect(named('rm /work/api/src/*.ts 2>/dev/null')).toEqual(['/work/api/src'])
+  expect(named('mv /work/api/{a,b}.ts /work/old/')).toEqual(['/work/api', '/work/old'])
+  expect(named("python3 - <<'E'\nopen('/work/api/a.ts', 'w')\nE")).toEqual(['/work/api/a.ts'])
+  expect(named('curl https://example.com/a && ls src/b')).toEqual([])
+  expect(pathsIn('cd ~/api', '/work/web', undefined)).toEqual([])
 })
 
 test('a long text is clipped with a count of what is left', async () => {
@@ -162,4 +178,44 @@ test('a title keeps its counts at the right edge, and a worktree is named by bra
 test('only git commands that can move the branch are noticed', async () => {
   expect(MOVES_BRANCH.test('cd x && git -C y switch main')).toBe(true)
   expect(MOVES_BRANCH.test('git status; echo commit')).toBe(false)
+})
+
+test('a project line fits its width and counts its files', async () => {
+  const totals = { files: 2, added: 12, removed: 0 }
+
+  expect(projectRow('›', 'api · main', totals, 40)).toBe('› api · main              2 files +12 -0')
+  expect(projectRow('›', 'a-very-long-project-name · main', totals, 30)).toHaveLength(30)
+  expect(projectRow('›', 'api', { files: 1, added: 1, removed: 0 }, 30)).toMatch(/1 file \+1 -0$/)
+  expect(projectRow('›', 'api', { files: 0, added: 0, removed: 0 }, 30)).toMatch(/no changes$/)
+})
+
+test('projects with the same folder name show their parent too', async () => {
+  const row = (path: string, mainRoot = path) => ({ path, mainRoot, branch: '', isTouched: true })
+  const names = projectNames([row('/work/api'), row('/old/api'), row('/wt/x', '/work/web')])
+
+  expect([...names.values()]).toEqual(['work/api', 'old/api', 'web'])
+})
+
+test('the open project is never folded away', async () => {
+  const copies = [1, 2, 3, 4, 5, 6, 7].map(n => ({ path: `/p${n}`, branch: '', isTouched: true }))
+  const v = { ...INITIAL, copies, copy: { root: '/p1', vcs: 'git', branch: '' } }
+  const lines = projectLines(v, root => Number(root.slice(2)))
+
+  expect(lines.open?.row.path).toBe('/p1')
+  expect(lines.after.map(({ row }) => row.path)).toEqual(['/p4', '/p5', '/p6', '/p7'])
+  expect(lines.hidden).toBe(2)
+})
+
+test('a project line is a row the arrows know', async () => {
+  expect(rowOf('project1')).toBeNull()
+  expect(ROW_KEY.test('project1')).toBe(true)
+  expect(ROW_KEY.test('more')).toBe(true)
+})
+
+test('a file in a repository inside another belongs to the inner one', async () => {
+  const rows = ['/r', '/r/api', '/other'].map(path => ({ path, branch: '', isTouched: true }))
+
+  expect(ownerOf(rows, '/r/api/a.ts')).toBe('/r/api')
+  expect(ownerOf(rows, '/r/apis/a.ts')).toBe('/r')
+  expect(ownerOf(rows, '/elsewhere/a.ts')).toBeUndefined()
 })

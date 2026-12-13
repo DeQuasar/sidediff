@@ -10,6 +10,8 @@ import {
   clip,
   FILES_SHAPE,
   INITIAL,
+  isBinary,
+  listRows,
   NEW_FILE_BYTES,
   PANE,
   PINNED_LINES,
@@ -48,7 +50,7 @@ export async function show($: EngineInterface, path: string, isPinned: boolean):
   const top = windowTop(
     now.listTop,
     shown.findIndex(f => f.path === path),
-    settings.listRows,
+    listRows(),
     shown.length,
   )
   const ready = now.isDemo ? (DEMO_PATCHES[path] ?? '') : cache.get(path)
@@ -97,7 +99,7 @@ export async function showSnippet(
   const copy = await shownCopy($)
   const full = at.path.startsWith('/') || !copy ? at.path : `${copy.root}/${at.path}`
   const text = await readPlain($, full, NEW_FILE_BYTES)
-  if (text === null) return false
+  if (text === null || isBinary(text)) return false
   const lines = text.split('\n')
   const line = Math.min(Math.max(1, Math.trunc(at.line)), lines.length)
   const startLine = Math.max(1, line - 20)

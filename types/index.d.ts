@@ -18,9 +18,17 @@ export type ChangesSnippet = {
   note: string
 }
 
-export type ChangesCopy = { root: string; vcs: string; branch: string }
+export type ChangesCopy = { root: string; vcs: string; branch: string; mainRoot?: string }
 
-export type ChangesCopyRow = { path: string; branch: string; isTouched: boolean }
+export type ChangesTotals = { files: number; added: number; removed: number }
+
+export type ChangesCopyRow = {
+  path: string
+  branch: string
+  isTouched: boolean
+  mainRoot?: string
+  totals?: ChangesTotals
+}
 
 export type ChangesAction = { id: string; label: string; hotkey?: string }
 

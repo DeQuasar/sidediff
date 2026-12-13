@@ -6,6 +6,7 @@ import { readPlain } from './git'
 import {
   CACHED_PATCHES,
   clip,
+  isBinary,
   NEW_FILE_BYTES,
   PINNED_LINES,
   PREFETCH_AROUND,
@@ -54,7 +55,7 @@ export async function newFileText($: EngineInterface, root: string, path: string
 
 export function newFilePatch(text: string | null): string {
   if (text === null) return 'Not shown: the file is a link, unreadable or over 2 MB.'
-  if (text === '') return ''
+  if (text === '' || isBinary(text)) return ''
   const lines = text.replace(/\n$/, '').split('\n')
 
   return clip(
