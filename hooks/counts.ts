@@ -1,7 +1,7 @@
 import type { EngineInterface, VcsDiffFile, VcsDiffResult } from 'claude-code'
 
 import type { Status } from './parse'
-import { COUNTED_BYTES } from './store'
+import { COUNTED_BYTES, FIRST_BYTES, isBinary } from './store'
 
 export type Found = VcsDiffFile & { status?: Status }
 
@@ -9,22 +9,27 @@ export type Diffed =
   | { base: string; files: readonly Found[]; unknown?: undefined }
   | { unknown: string | null; base?: undefined; files?: undefined }
 
+type Count = { added: number; isBinary: boolean }
+
 const READS = 16
 const COUNTED_FILES = 2000
-const counts = new Map<string, { size: number; mtimeMs: number; added: number }>()
+const counts = new Map<string, { size: number; mtimeMs: number } & Count>()
 
-async function lineCount($: EngineInterface, path: string): Promise<number | null> {
+async function lineCount($: EngineInterface, path: string): Promise<Count | null> {
   try {
     const at = await $.fs.stat(path)
-    if (at.kind !== 'file' || at.isLink || at.size > COUNTED_BYTES) return null
+    if (at.kind !== 'file' || at.isLink) return null
     const known = counts.get(path)
-    if (known && known.size === at.size && known.mtimeMs === at.mtimeMs) return known.added
-    const text = await $.fs.read(path)
-    const added = text === '' ? 0 : text.replace(/\n$/, '').split('\n').length
+    if (known && known.size === at.size && known.mtimeMs === at.mtimeMs)
+      return { added: known.added, isBinary: known.isBinary }
+    const isLarge = at.size > COUNTED_BYTES
+    const text = isLarge ? await $.fs.read(path, { length: FIRST_BYTES }) : await $.fs.read(path)
+    const is = isBinary(text)
+    const added = is || isLarge || text === '' ? 0 : text.replace(/\n$/, '').split('\n').length
     if (counts.size >= COUNTED_FILES) counts.clear()
-    counts.set(path, { size: at.size, mtimeMs: at.mtimeMs, added })
+    counts.set(path, { size: at.size, mtimeMs: at.mtimeMs, added, isBinary: is })
 
-    return added
+    return { added, isBinary: is }
   } catch {
     return null
   }
@@ -70,8 +75,8 @@ export async function counted(
 
           return
         }
-        const added = await lineCount($, full)
-        if (added !== null) files[index] = { ...file, added }
+        const count = await lineCount($, full)
+        if (count !== null) files[index] = { ...file, ...count }
       }),
     )
 

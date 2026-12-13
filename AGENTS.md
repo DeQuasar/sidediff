@@ -53,6 +53,8 @@ Loads are asynchronous and the user can move on mid-load. After each await, code
 - Pass `PLAIN` to every `diff-index`. Its `--ignore-submodules=dirty` keeps git from running `git status` inside submodules, whose own `filter.*` config `hasFilters` does not see.
 - Read file contents through `readPlain`, which refuses links, devices and large files.
 
+**Drawn text.** The engine refuses a whole pane when any text in it holds a control character other than tab, newline or carriage return. Pass anything that comes from a file, a path or Claude through `plain()` in `store.ts` before drawing it. Claude Code does not mark untracked files as binary, so `counts.ts` does, by a NUL in the first 8,000 bytes as git does.
+
 **Watching.** `watcher.ts` spawns `watch.cjs` under Node, or returns `watchPaths` from `classic.SessionStart` when Node is missing. Both cover only tracked paths, because Claude Code's watcher costs memory per file, ignored files included, and whole checkouts cost gigabytes. The Node process also covers the other listed projects (about 2 MB for a 7,000-file repository); `watchPaths` covers only the session's own checkout. `watch.cjs` stays a separate file: the plugin directory's checklist flags inline `node -e`.
 
 **Other plugins.** `$.changes.list`, `actions` and `act` are called through `$` so other plugins' hooks run. `types/index.d.ts` is the public contract they compile against.

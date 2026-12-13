@@ -59,6 +59,10 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const written: Record<string, number> = {}
   const committed: Record<string, number> = {}
   const filters = new Set<string>()
+  const texts: Record<string, string> = {}
+  const sizes: Record<string, number> = {}
+  const patches: Record<string, string> = {}
+  const reads: { path: string; length?: number }[] = []
   const statusCalls: { argv: string[]; env?: Record<string, string> }[] = []
   const gits: string[][] = []
   const listed: Record<string, string[]> = {
@@ -171,7 +175,7 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     return {
       value: {
         kind,
-        size: e.path.endsWith('z.bin') ? 5_000_000 : 3,
+        size: sizes[e.path] ?? (e.path.endsWith('z.bin') ? 5_000_000 : 3),
         mtimeMs: written[e.path] ?? 0,
         isLink: /\/link/.test(e.path),
       },
@@ -182,8 +186,10 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const broken = new Set<string>()
   on('fs.read', async (_, e) => {
     await slow.get(e.path)
+    const length = e.length
+    reads.push({ path: e.path, length })
 
-    return { value: 'a\nb\n' }
+    return { value: (texts[e.path] ?? 'a\nb\n').slice(0, length) }
   })
   on('vcs.detect', (_, e) => {
     detected.push(e.path)
@@ -225,7 +231,14 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
 
     await held.get(e.path)
 
-    return { base: 'HEAD', files: names.map(name => file(name, e.isStatOnly)) }
+    return {
+      base: 'HEAD',
+      files: names.map(name => {
+        const patch = patches[name]
+
+        return { ...file(name, e.isStatOnly), ...(patch && !e.isStatOnly ? { patch } : {}) }
+      }),
+    }
   })
 
   return {
@@ -248,6 +261,10 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     written,
     committed,
     filters,
+    texts,
+    sizes,
+    patches,
+    reads,
   }
 }
 

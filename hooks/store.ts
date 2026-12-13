@@ -14,6 +14,7 @@ export const PREFETCH_AROUND = 6
 export const CACHED_PATCHES = 300
 export const COUNTED_BYTES = 1_000_000
 export const NEW_FILE_BYTES = 2_000_000
+export const FIRST_BYTES = 8000
 export const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/
 
 export const settings = {
@@ -84,6 +85,10 @@ export const FILES_SHAPE = { shape: 'files-3' }
 export const VIEW_SHAPE = { shape: 'view-6' }
 
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+export const isBinary = (text: string): boolean => text.slice(0, FIRST_BYTES).includes('\0')
+
+export const plain = (text: string): string => text.replace(/[^\P{Cc}\t\n\r]/gu, '\ufffd')
 
 export function clip(text: string, max: number): string {
   const lines = text.split('\n')

@@ -17,7 +17,7 @@ import {
 import { fpsLine, frame, verbose } from './perf'
 import type { Line } from './projects'
 import { canFold, hasProjects, projectLines, projectNames } from './projects'
-import { copyName, fileRow, projectRow, titleLine } from './rows'
+import { copyName, countsOf, fileRow, projectRow, titleLine } from './rows'
 import { search } from './search'
 import { show, showSnippet } from './show'
 import type { Pick } from './slice'
@@ -30,6 +30,7 @@ import {
   listRows,
   MATCH_ROWS,
   PANE,
+  plain,
   setRoom,
   settings,
   VIEW_SHAPE,
@@ -91,11 +92,13 @@ export function drawPane(on: Parameters<Register>[0]): void {
     list.to = list.from + Math.min(rows, shown.length) + 2
     if (lines) list.to += lines.before.length + 1
     const isSnippet = v.snippet !== null && !v.isFollowing
+    const current = all.find(f => f.path === v.patchPath)
+    const patch = current?.isBinary ? '' : v.patch
     const span: Pick = total => windowOf(offset, bodyRows, total)
     const cut =
       isSnippet && v.snippet !== null
         ? sliceCode(v.snippet.source, span)
-        : (sliceDiff(v.patch, span) ?? sliceCode(v.patch, span))
+        : (sliceDiff(patch, span) ?? sliceCode(patch, span))
     const isDiff = !isSnippet && HUNK.test(cut.source.split('\n', 1)[0] ?? '')
     frame($, began, offset, cut.above)
     const { added, removed } = totalsOf(all)
@@ -104,7 +107,6 @@ export function drawPane(on: Parameters<Register>[0]): void {
       await show($, path, true)
     }
     const width = Math.max(20, columns - 2)
-    const current = all.find(f => f.path === v.patchPath)
     const rule = '─'.repeat(width)
     const press = (id: string) => async () => {
       await $.changes.act({ id, copy: v.copy, selected: v.selected })
@@ -184,7 +186,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
         <Box flexDirection='column' width={columns} paddingX={1}>
           {header}
           {above}
-          <Text dimColor>{v.note}</Text>
+          <Text dimColor>{plain(v.note)}</Text>
           {below}
         </Box>
       )
@@ -262,7 +264,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
             key={`hit${index}`}
             plain
             dimColor={v.snippet?.path !== match.path || v.snippet.line !== match.line}
-            label={`  ${match.path}:${match.line}  ${match.text}`.slice(0, width)}
+            label={plain(`  ${match.path}:${match.line}  ${match.text}`).slice(0, width)}
             onPress={async () => {
               await take($, `hit${index}`)
               await showSnippet($, match)
@@ -285,27 +287,25 @@ export function drawPane(on: Parameters<Register>[0]): void {
           </Button>
         )}
         {isSnippet && v.snippet !== null && v.snippet.note !== '' && (
-          <Text dimColor>{v.snippet.note}</Text>
+          <Text dimColor>{plain(v.snippet.note)}</Text>
         )}
         {!isSnippet && v.patchPath !== null && (
           <Button key={CODE} plain onPress={() => undefined}>
-            <Text bold>
-              {titleLine(
-                v.patchPath,
-                current ? `+${current.added} -${current.removed}` : '',
-                width,
-              )}
-            </Text>
+            <Text bold>{titleLine(v.patchPath, current ? countsOf(current) : '', width)}</Text>
           </Button>
         )}
         {(isSnippet || v.patchPath !== null) && (
           <Box flexDirection='column' overflowY='scroll'>
             {cut.above > 0 && <Box height={cut.above} />}
-            {!isSnippet && v.patch === '' ? (
-              <Text dimColor>No text diff for this file.</Text>
+            {!isSnippet && patch === '' ? (
+              <Text dimColor>
+                {current?.isBinary
+                  ? 'Not shown: the file is binary.'
+                  : 'No text diff for this file.'}
+              </Text>
             ) : (
               <Code
-                source={cut.source}
+                source={plain(cut.source)}
                 format={isDiff ? 'diff' : 'source'}
                 path={(isSnippet ? v.snippet?.path : v.patchPath) ?? undefined}
                 startLine={isSnippet ? (v.snippet?.startLine ?? 1) + cut.above : undefined}
