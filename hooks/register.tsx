@@ -7,6 +7,7 @@ import { loadBranch } from './branch'
 import { runChanges } from './command'
 import { followEdit, MOVES_BRANCH } from './edits'
 import { hearInput } from './input'
+import { startOver } from './load'
 import { drawPane } from './pane'
 import { noticed, refresh, watch } from './refresh'
 import { followShell } from './shell'
@@ -70,6 +71,10 @@ export const register: Register = (on, options) => {
 
   on('classic.SessionStart', async ($, e, next) => {
     const heard = await next(e)
+    if (e.source === 'clear')
+      void startOver($)
+        .then(() => refresh($, true, 'start'))
+        .catch(() => undefined)
     if (await nodeWorks($)) return heard
     const paths = await watchedOf($, e.cwd)
     if (paths.length === 0) return heard

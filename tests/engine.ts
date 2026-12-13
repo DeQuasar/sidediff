@@ -218,15 +218,18 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
       remote: null,
     }
   })
-  on('vcs.list', (_, e) =>
-    (/^\/(work|old)\//.test(e.path)
-      ? []
-      : [
-          { path: HOME, vcs: 'git', branch: 'main' },
-          { path: OTHER, vcs: 'git', branch: 'feat/x' },
-        ]
-    ).filter(copy => !gone.has(copy.path)),
-  )
+  on('vcs.list', async (_, e) => {
+    await slow.get(`list:${e.path}`)
+
+    return (
+      /^\/(work|old)\//.test(e.path)
+        ? []
+        : [
+            { path: HOME, vcs: 'git', branch: 'main' },
+            { path: OTHER, vcs: 'git', branch: 'feat/x' },
+          ]
+    ).filter(copy => !gone.has(copy.path))
+  })
   on('vcs.diff', async (_, e) => {
     await slow.get(`diff:${e.path}`)
     diffs.push({ path: e.path, base: e.base, paths: e.paths, isStatOnly: e.isStatOnly })

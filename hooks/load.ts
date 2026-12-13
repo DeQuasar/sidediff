@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { ChangesCopy } from '../types'
 import { loadBranch } from './branch'
 import { dropCache } from './cache'
-import { forget, isAlive, isTouched, sessionCopy, untouch } from './copies'
+import { forget, forgetEdits, isAlive, isTouched, sessionCopy, untouch } from './copies'
 import { loadAll, loadOne } from './list'
 import { FILES_SHAPE, INITIAL, settings, VIEW_SHAPE } from './store'
 
@@ -41,6 +41,20 @@ export async function adopt(
     matches: [],
     note: null,
   }))
+}
+
+export async function startOver($: EngineInterface): Promise<void> {
+  const home = (await sessionCopy($))?.root
+  shownRoot = home ?? ''
+  await update($, view, v => ({
+    ...v,
+    copy: v.copy?.root === home ? v.copy : null,
+    copies: v.copies.filter(row => row.path === home).map(row => ({ ...row, isTouched: false })),
+    isCopyPinned: false,
+    isCopyListOpen: false,
+    isFollowing: true,
+  }))
+  forgetEdits()
 }
 
 export async function load($: EngineInterface, why: string): Promise<void> {

@@ -10,6 +10,7 @@ const known = new Map<string, ChangesCopy | null>()
 const touched = new Set<string>()
 const edits = new Map<string, number>()
 let edited = 0
+let conversation = 0
 
 export function folderOf(path: string): string {
   const at = path.lastIndexOf('/')
@@ -33,6 +34,12 @@ export function lastEdit(root: string): number {
 
 export function untouch(root: string): void {
   touched.delete(root)
+}
+
+export function forgetEdits(): void {
+  conversation += 1
+  touched.clear()
+  edits.clear()
 }
 
 export async function isAlive($: EngineInterface, root: string): Promise<boolean> {
@@ -95,7 +102,10 @@ async function rowAt($: EngineInterface, root: string): Promise<ChangesCopyRow |
 }
 
 export async function loadCopies($: EngineInterface, shown: ChangesCopy): Promise<void> {
-  for (const row of (await read($, view)).copies) if (row.isTouched) touched.add(row.path)
+  const mine = conversation
+  const before = await update($, view, v => v)
+  if (mine !== conversation) return
+  for (const row of before.copies) if (row.isTouched) touched.add(row.path)
   const home = (await sessionCopy($).catch(() => null))?.root
   const listed = await $.vcs.list({ path: shown.root }).catch(() => [])
   const roots = [...new Set([...(home === undefined ? [] : [home]), ...touched, shown.root])]
@@ -122,6 +132,7 @@ export async function loadCopies($: EngineInterface, shown: ChangesCopy): Promis
       (a.branch || a.path).localeCompare(b.branch || b.path),
   )
   await update($, view, v => {
+    if (mine !== conversation) return v
     const copies = rows.map(row => {
       const totals = v.copies.find(one => one.path === row.path)?.totals
 

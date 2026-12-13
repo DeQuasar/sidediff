@@ -121,6 +121,9 @@ repository or worktree the pane does not list yet, and a file there was written
 or a commit made while it ran, the pane adds it as a folded line. Only reading
 it does not. See [Known limits](#known-limits) for what this misses.
 
+`/clear` starts the list over with the session's own checkout. Other projects
+and worktrees return when Claude changes them again.
+
 ### Changes made outside Claude
 
 Files changed outside Claude, such as a save in your editor or another
@@ -288,7 +291,7 @@ and never sends a message to the session.
 | --- | --- |
 | `engine.create` | Adds the `$.changes` noun, with placeholders the plugin then fills in |
 | `session.start` | Registers `/changes` and `show_code`, and opens the pane unless `open_at_start` is off |
-| `classic.SessionStart` | Adds the tracked paths to Claude Code's `watchPaths`, only when Node isn't available; keeps every path other hooks add |
+| `classic.SessionStart` | Adds the tracked paths to Claude Code's `watchPaths`, only when Node isn't available; keeps every path other hooks add; after `/clear`, also starts the project list over |
 | `classic.FileChanged` | Notes the changed file and refreshes the pane |
 | `tool.call` | After a file edit, refreshes the pane and shows that file; after a shell command, also looks for other repositories it changed; the call's result passes through unchanged |
 | `prompt.submit` | Lifts a pin when you send your next prompt |

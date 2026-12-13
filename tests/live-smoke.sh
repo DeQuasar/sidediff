@@ -155,6 +155,12 @@ await '› web · main .*1 file' 120
 check 'a project changed only by a shell command is listed, folded' eval 'pane | grep -q "› web · main .*1 file"'
 check 'the header counts it' eval 'pane | grep -q "3 projects"'
 
+key Escape; key C-u
+tmux send-keys -t $S -l '/clear'; sleep 1
+tmux send-keys -t $S Enter; sleep 5
+check '/clear leaves only the own checkout' eval '! pane | grep -q "projects\|› web\|api · main"'
+check 'its files are still shown' eval 'pane | grep -q "M a.txt"'
+
 echo
 [ $fails -eq 0 ] && echo 'live smoke: all passed' || echo "live smoke: $fails failed"
 exit $fails

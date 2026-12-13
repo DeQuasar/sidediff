@@ -322,4 +322,99 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect((await ui.find({ type: 'Button', key: 'more' }))?.text).toMatch(/show fewer/)
     await ui.unmount()
   })
+
+  const clear = async ($: Parameters<typeof edit>[0], cwd: string) => {
+    await $.classic.SessionStart({ source: 'clear', cwd })
+    await settled()
+  }
+
+  test(`/clear leaves only the session's own checkout listed (${surface})`, async ($, on) => {
+    engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settled()
+    await edit($, `${API}/auth.ts`)
+    await edit($, '/work/web/page.ts')
+    let ui = await redrawn($)
+    await ui.press({ key: 'project1' })
+    await settled()
+    await ui.unmount()
+    await clear($, HOME)
+    ui = await redrawn($)
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+    expect(await ui.find({ type: 'Button', key: 'project0' })).toBeUndefined()
+    expect(await ui.find({ type: 'Button', key: 'copy' })).toBeUndefined()
+    expect(await ui.find({ text: /pinned/ })).toBeUndefined()
+    await ui.unmount()
+    await edit($, `${API}/auth.ts`)
+    ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'project0' }))?.text).toMatch(/^› repo/)
+    expect((await ui.find({ type: 'Button', key: 'project1' }))?.text).toMatch(/^▾ api/)
+    expect(await ui.find({ type: 'Button', key: 'project2' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`/clear drops an edited worktree from the list (${surface})`, async ($, on) => {
+    engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settled()
+    await edit($, `${OTHER}/x.ts`)
+    let ui = await redrawn($)
+    expect(await ui.find({ type: 'Button', key: 'copy' })).toBeDefined()
+    await ui.unmount()
+    await clear($, HOME)
+    ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+    expect(await ui.find({ type: 'Button', key: 'copy' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`/clear empties the pane of a session outside any repository (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    seen.at.cwd = '/work'
+    await $.session.start({ cwd: '/work', surface, isInteractive: true })
+    await settled()
+    await edit($, `${API}/auth.ts`)
+    await clear($, '/work')
+    const ui = await redrawn($)
+
+    expect(await ui.find({ type: 'Button', key: 'file0' })).toBeUndefined()
+    expect(await ui.find({ text: /not in a repository/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test(`a listing still running at /clear does not bring projects back (${surface})`, async ($, on) => {
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settled()
+    let release = () => {}
+    const wait = new Promise<void>(done => {
+      release = done
+    })
+    for (const root of [HOME, API]) seen.slow.set(`list:${root}`, wait)
+    await edit($, `${API}/auth.ts`)
+    seen.slow.clear()
+    await clear($, HOME)
+    release()
+    await settled()
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'file0' }))?.text).toMatch(/a\.ts/)
+    expect(await ui.find({ type: 'Button', key: 'project0' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`compacting keeps the projects listed (${surface})`, async ($, on) => {
+    engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settled()
+    await edit($, `${API}/auth.ts`)
+    await $.classic.SessionStart({ source: 'compact', cwd: HOME })
+    await settled()
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'project1' }))?.text).toMatch(/^▾ api/)
+    await ui.unmount()
+  })
 }
