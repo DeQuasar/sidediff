@@ -230,6 +230,44 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.unmount()
   })
 
+  test(`a new repository without commits is listed when the shell adds a file (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    seen.unborn.add(API)
+    seen.broken.add(API)
+    seen.written[`${API}/auth.ts`] = clock.now()
+    await shell($, `cd ${API} && git init && touch auth.ts`)
+    const ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'project1' }))?.text).toMatch(/^› api/)
+    await ui.unmount()
+  })
+
+  test(`a project that cannot be diffed is listed by the file the shell names (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await clock.settle()
+    await clock.advance(60_000)
+    seen.filters.add(API)
+    seen.broken.add(API)
+    seen.written[`${API}/auth.ts`] = clock.now() - 30_000
+    await shell($, `cat ${API}/auth.ts > out.txt`)
+    let ui = await redrawn($)
+    expect(await ui.find({ type: 'Button', key: 'project1' })).toBeUndefined()
+    await ui.unmount()
+    seen.written[`${API}/auth.ts`] = clock.now()
+    await shell($, `sed -i s/a/b/ ${API}/auth.ts`)
+    ui = await redrawn($)
+
+    expect((await ui.find({ type: 'Button', key: 'project1' }))?.text).toMatch(/^› api/)
+    expect(seen.indexed.has(HOME)).toBe(true)
+    expect(seen.indexed.has(API)).toBe(false)
+    await ui.unmount()
+  })
+
   test(`a session outside any repository opens the project the shell changed (${surface})`, async ($, on) => {
     const clock = mock.clock(on)
     const seen = engine(on)

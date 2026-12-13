@@ -52,14 +52,36 @@ async function hasCommitted($: EngineInterface, root: string, span: Span): Promi
   return seconds >= Math.floor(span.from / 1000) && seconds <= span.to / 1000
 }
 
-async function hasWritten($: EngineInterface, copy: ChangesCopy, span: Span): Promise<boolean> {
+async function changedIn($: EngineInterface, copy: ChangesCopy): Promise<string[] | null> {
   const ask = { path: copy.root, vcs: copy.vcs, base: 'head' as const, isStatOnly: true }
   const isOurs = copy.vcs === 'git' && !(await hasFilters($, copy.root))
-  const { files = [] } = await (isOurs ? linked($, ask) : $.vcs.diff(ask))
+  const { files } = await (isOurs ? linked($, ask) : $.vcs.diff(ask))
+
+  return files ? files.map(file => `${copy.root}/${file.path}`) : null
+}
+
+async function looseIn($: EngineInterface, copy: ChangesCopy): Promise<string[]> {
+  if (copy.vcs !== 'git') return []
+  const out = await git($, copy.root, ['ls-files', '--others', '--exclude-standard', '-z'])
+
+  return (out ?? '')
+    .split('\0')
+    .filter(Boolean)
+    .map(path => `${copy.root}/${path}`)
+}
+
+async function hasWritten(
+  $: EngineInterface,
+  copy: ChangesCopy,
+  named: readonly string[],
+  span: Span,
+): Promise<boolean> {
+  const changed = await changedIn($, copy).catch(() => null)
+  const paths = changed ?? [...named, ...(await looseIn($, copy))]
   const times = await Promise.all(
-    files.slice(0, MOST_FILES).map(file =>
-      $.fs.stat(`${copy.root}/${file.path}`).then(
-        at => at.mtimeMs,
+    paths.slice(0, MOST_FILES).map(path =>
+      $.fs.stat(path).then(
+        at => (at.kind === 'file' ? at.mtimeMs : 0),
         () => 0,
       ),
     ),
@@ -78,16 +100,19 @@ export async function followShell(
   const paths = pathsIn(command, await $.session.cwd(), home)
   if (paths.length === 0) return
   const session = await sessionCopy($)
-  const folders = new Set(await Promise.all(paths.map(path => folderAt($, path))))
-  const found = await Promise.all([...folders].map(folder => copyAt($, folder)))
-  const unlisted = new Map<string, ChangesCopy>()
-  for (const copy of found)
-    if (copy && copy.root !== home && copy.root !== session?.root && !isTouched(copy.root))
-      unlisted.set(copy.root, copy)
+  const found = await Promise.all(
+    paths.map(async path => ({ path, copy: await copyAt($, await folderAt($, path)) })),
+  )
+  const unlisted = new Map<string, { copy: ChangesCopy; named: string[] }>()
+  for (const { path, copy } of found) {
+    if (!copy || copy.root === home || copy.root === session?.root || isTouched(copy.root)) continue
+    const named = unlisted.get(copy.root)?.named ?? []
+    unlisted.set(copy.root, { copy, named: [...named, path] })
+  }
   const changed = await Promise.all(
-    [...unlisted.values()].map(async copy => {
+    [...unlisted.values()].map(async ({ copy, named }) => {
       const is =
-        (await hasWritten($, copy, span).catch(() => false)) ||
+        (await hasWritten($, copy, named, span).catch(() => false)) ||
         (copy.vcs === 'git' && (await hasCommitted($, copy.root, span).catch(() => false)))
 
       return is ? [copy] : []

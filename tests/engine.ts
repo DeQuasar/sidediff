@@ -59,6 +59,8 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
   const written: Record<string, number> = {}
   const committed: Record<string, number> = {}
   const filters = new Set<string>()
+  const unborn = new Set<string>()
+  const indexed = new Set<string>()
   const texts: Record<string, string> = {}
   const sizes: Record<string, number> = {}
   const patches: Record<string, string> = {}
@@ -110,11 +112,19 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     })
     if (e.argv[0] === 'git') gits.push([...e.argv])
     const where = e.init?.cwd ?? ''
+    if (e.argv.includes('diff-index')) indexed.add(where)
     if (e.argv.includes('rev-list') && where in committed)
       return said(`${Math.floor((committed[where] ?? 0) / 1000)} abc\n`)
     if (e.argv.includes('config') && filters.has(where)) return said('filter.x.clean\n')
     const dirty = Object.keys(written).filter(path => path.startsWith(`${where}/`))
-    if (dirty.length > 0 && e.argv.includes('--numstat') && e.argv.includes('HEAD'))
+    if (unborn.has(where) && e.argv.includes('--others'))
+      return said(dirty.map(path => `${path.slice(where.length + 1)}\0`).join(''))
+    if (
+      dirty.length > 0 &&
+      !unborn.has(where) &&
+      e.argv.includes('--numstat') &&
+      e.argv.includes('HEAD')
+    )
       return said(dirty.map(path => `1\t0\t${path.slice(where.length + 1)}\0`).join(''))
     if (e.argv[0] === 'node') return said('', fast.hasNode ? 0 : 1)
     if (
@@ -261,6 +271,8 @@ export function engine(on: On, isRefusingOther = false, hasFilters = false) {
     written,
     committed,
     filters,
+    unborn,
+    indexed,
     texts,
     sizes,
     patches,
