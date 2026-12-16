@@ -2,6 +2,7 @@ import type { Register } from 'claude-code'
 import { atom, read } from 'claude-code'
 
 import type { ChangesView } from '../types'
+import { fitCode, fitLine } from './fit'
 import {
   COPY,
   EDGE_BOTTOM,
@@ -93,6 +94,8 @@ export function drawPane(on: Parameters<Register>[0]): void {
     if (lines) list.to += lines.before.length + 1
     const isSnippet = v.snippet !== null && !v.isFollowing
     const current = all.find(f => f.path === v.patchPath)
+    const hasPatch =
+      v.patchPath !== null && (needle === '' || shown.some(f => f.path === v.patchPath))
     const patch = current?.isBinary ? '' : v.patch
     const span: Pick = total => windowOf(offset, bodyRows, total)
     const cut =
@@ -100,6 +103,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
         ? sliceCode(v.snippet.source, span)
         : (sliceDiff(patch, span) ?? sliceCode(patch, span))
     const isDiff = !isSnippet && HUNK.test(cut.source.split('\n', 1)[0] ?? '')
+    const startLine = isSnippet ? (v.snippet?.startLine ?? 1) + cut.above : undefined
     frame($, began, offset, cut.above)
     const { added, removed } = totalsOf(all)
     const pick = (path: string, key: string) => async () => {
@@ -221,7 +225,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
             ))}
           </Box>
         )}
-        <Box borderStyle='round' borderDimColor paddingX={1} marginTop={1}>
+        <Box borderStyle='round' borderDimColor paddingX={1} marginTop={1} width={width}>
           <Input
             key='search'
             placeholder='Search files and changes'
@@ -244,7 +248,11 @@ export function drawPane(on: Parameters<Register>[0]): void {
         {shown.length === 0 && (
           <Text dimColor>
             {lines ? '  ' : ''}
-            {all.length === 0 ? 'No changes yet.' : 'Nothing matches.'}
+            {all.length === 0
+              ? 'No changes yet.'
+              : v.matches.length > 0
+                ? 'No changed file matches.'
+                : 'Nothing matches.'}
           </Text>
         )}
         {first > 0 && <Text dimColor> ↑ {first} more</Text>}
@@ -264,7 +272,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
             key={`hit${index}`}
             plain
             dimColor={v.snippet?.path !== match.path || v.snippet.line !== match.line}
-            label={plain(`  ${match.path}:${match.line}  ${match.text}`).slice(0, width)}
+            label={fitLine(plain(`  ${match.path}:${match.line}  ${match.text}`), width)}
             onPress={async () => {
               await take($, `hit${index}`)
               await showSnippet($, match)
@@ -280,7 +288,7 @@ export function drawPane(on: Parameters<Register>[0]): void {
             <Button key={EDGE_BOTTOM} plain label=' ' onPress={() => undefined} />
           </Box>
         )}
-        {(isSnippet || v.patchPath !== null) && <Text dimColor>{rule}</Text>}
+        {(isSnippet || hasPatch) && <Text dimColor>{rule}</Text>}
         {isSnippet && v.snippet !== null && (
           <Button key={CODE} plain onPress={() => undefined}>
             <Text bold>{titleLine(`${v.snippet.path}:${v.snippet.line}`, '', width)}</Text>
@@ -289,12 +297,12 @@ export function drawPane(on: Parameters<Register>[0]): void {
         {isSnippet && v.snippet !== null && v.snippet.note !== '' && (
           <Text dimColor>{plain(v.snippet.note)}</Text>
         )}
-        {!isSnippet && v.patchPath !== null && (
+        {!isSnippet && hasPatch && v.patchPath !== null && (
           <Button key={CODE} plain onPress={() => undefined}>
             <Text bold>{titleLine(v.patchPath, current ? countsOf(current) : '', width)}</Text>
           </Button>
         )}
-        {(isSnippet || v.patchPath !== null) && (
+        {(isSnippet || hasPatch) && (
           <Box flexDirection='column' overflowY='scroll'>
             {cut.above > 0 && <Box height={cut.above} />}
             {!isSnippet && patch === '' ? (
@@ -305,10 +313,10 @@ export function drawPane(on: Parameters<Register>[0]): void {
               </Text>
             ) : (
               <Code
-                source={plain(cut.source)}
+                source={fitCode(plain(cut.source), width, startLine)}
                 format={isDiff ? 'diff' : 'source'}
                 path={(isSnippet ? v.snippet?.path : v.patchPath) ?? undefined}
-                startLine={isSnippet ? (v.snippet?.startLine ?? 1) + cut.above : undefined}
+                startLine={startLine}
                 wrap='truncate-end'
               />
             )}

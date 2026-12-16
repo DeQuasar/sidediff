@@ -94,6 +94,28 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.unmount()
   })
 
+  test(`a search that hides the open file hides its diff too (${surface})`, async ($, on) => {
+    engine(on)
+    await $.session.start({ cwd: HOME, surface, isInteractive: true })
+    await settle()
+    let ui = await $.ui.mount(pane)
+    const again = async () => {
+      await ui.unmount()
+      ui = await redrawn($)
+    }
+    await ui.press({ key: 'file0' })
+    await again()
+    expect(await ui.find({ type: 'Button', key: 'code' })).toBeDefined()
+    await ui.input({ key: 'search', text: 'zq', kind: 'change' })
+    await again()
+    expect(await ui.find({ type: 'Text', text: /Nothing matches/ })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'code' })).toBeUndefined()
+    await ui.input({ key: 'search', text: '', kind: 'change' })
+    await again()
+    expect(await ui.find({ type: 'Button', key: 'code' })).toBeDefined()
+    await ui.unmount()
+  })
+
   test(`a wheel tick over the list scrolls the list, not the diff (${surface})`, async ($, on) => {
     const seen = engine(on)
     seen.listed[HOME] = Array.from({ length: 20 }, (_, index) => `f${index}.ts`)

@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { newFilePatch } from '../hooks/cache'
 import { MOVES_BRANCH } from '../hooks/edits'
+import { fitCode, fitLine } from '../hooks/fit'
 import { ROW_KEY, rowOf } from '../hooks/keys'
 import { nameStatus, numstat, patches } from '../hooks/parse'
 import { ownerOf, projectLines, projectNames } from '../hooks/projects'
@@ -218,4 +219,20 @@ test('a file in a repository inside another belongs to the inner one', async () 
   expect(ownerOf(rows, '/r/api/a.ts')).toBe('/r/api')
   expect(ownerOf(rows, '/r/apis/a.ts')).toBe('/r')
   expect(ownerOf(rows, '/elsewhere/a.ts')).toBeUndefined()
+})
+
+test('code lines are cut at the border, with no ellipsis, by the cells the terminal draws', async () => {
+  expect(fitLine('short', 10)).toBe('short')
+  expect(fitLine('abcdefghijkl', 10)).toBe('abcdefghij')
+  expect(fitLine('漢字漢字漢字', 7)).toBe('漢字漢')
+  expect(fitLine('a❤️❤️❤️❤️', 6)).toBe('a❤️❤️')
+  expect(fitLine('👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧', 5)).toBe('👨‍👩‍👧👨‍👩‍👧')
+  expect(fitLine('🇯🇵🇯🇵🇯🇵', 5)).toBe('🇯🇵🇯🇵')
+  expect(fitLine('é→✓ fits', 8)).toBe('é→✓ fits')
+  expect(fitLine('\t\tx', 4)).toBe('\t\t')
+
+  const diff = fitCode('@@ -98,3 +98,4 @@ f\n ok\n+🚀🚀🚀🚀🚀', 12)
+  expect(diff.split('\n')).toEqual(['@@ -98,3 +98,4 @@ f', ' ok', '+🚀🚀🚀'])
+  expect(fitCode('🚀🚀🚀🚀', 9, 9)).toBe('🚀🚀🚀')
+  expect(fitCode('🚀🚀🚀🚀', 9, 10)).toBe('🚀🚀')
 })
